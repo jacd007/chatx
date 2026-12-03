@@ -194,6 +194,7 @@ follows your app's theme.
   - [Roles, members and profiles](#roles-members-and-profiles)
   - [Media gallery](#media-gallery)
   - [Unread mentions and jump to date](#unread-mentions-and-jump-to-date)
+  - [System messages](#system-messages)
   - [Custom message types](#custom-message-types)
   - [Theming](#theming)
   - [Bubble shape](#bubble-shape)
@@ -413,6 +414,20 @@ disposes the composer.
 > rebuild only that bubble. Listeners added with `addListener` run only for
 > structural changes: insertions, removals and reordering. Use
 > `controller.watch(id)` to follow one message.
+
+`watch(id)` returns a `ValueListenable<ChatMessage>` with the latest version
+of that message (it throws if the ID doesn't exist). Use it for widgets
+outside the list, for example the progress of an upload:
+
+```dart
+ValueListenableBuilder<ChatMessage>(
+  valueListenable: controller.watch(fileMessageId),
+  builder: (context, message, _) {
+    final progress = (message as FileMessage).uploadProgress;
+    return LinearProgressIndicator(value: progress);
+  },
+)
+```
 
 ## Guides
 
@@ -634,12 +649,15 @@ then shows "‹ 2/2 ›" to browse the versions. Each version is shown with its
 own reasoning, tools and sources; Copy copies the one on screen.
 
 ```dart
-ai: ChatAiOptions(
-  onRegenerate: (message) {
-    controller.startRegeneration(message.id);
-    streamAnswer(message.id); // appendText + completeStream
-  },
-),
+ChatView(
+  ai: ChatAiOptions(
+    onRegenerate: (message) {
+      controller.startRegeneration(message.id);
+      streamAnswer(message.id); // appendText + completeStream
+    },
+  ),
+  // ...
+)
 ```
 
 ### Suggested prompts
@@ -914,9 +932,6 @@ ChatView(
 )
 ```
 
-Messages with only one to three emoji are shown large and without a bubble.
-Turn this off with `enableJumboEmoji: false`.
-
 ### Images and files
 
 ```dart
@@ -1146,9 +1161,27 @@ TextMessage(
 
 ### Forwarding
 
-Messages with `forwardedFrom` show a "Forwarded from …" label. Provide
-`onForwardMessages` to offer "Forward" in the menu and the selection bar;
-let the user pick the destination there.
+Messages with `forwardedFrom` (the original author's name) show a
+"Forwarded from …" label. Provide `onForwardMessages` to offer "Forward" in
+the menu and the selection bar; let the user pick the destination there:
+
+```dart
+ChatView(
+  onForwardMessages: (messages) async {
+    final target = await pickConversation(context); // your own screen
+    if (target == null) return;
+    for (final m in messages) {
+      backend.send(target.id, m.copyWithMeta(
+        forwardedFrom: m.author.name,
+      ));
+    }
+  },
+  // ...
+)
+```
+
+The messages arrive oldest first. Give each copy a new `id` and `createdAt`
+when you store it in the destination conversation.
 
 ### Disappearing messages
 
@@ -1166,11 +1199,26 @@ TextMessage(
 
 ### Drafts
 
-The controller keeps the unsent text in `draft`. Keep the controller alive
-(for example one per conversation in your state management) and the draft is
-there when the user comes back, together with any reply in progress.
-Persist it across restarts by listening to `controller.composer.draft` and passing
-`initialDraft` when you create the controller.
+The controller keeps the unsent text in `controller.composer.draft`. Keep
+the controller alive (for example one per conversation in your state
+management) and the draft is there when the user comes back, together with
+any reply in progress.
+
+To keep drafts across app restarts, listen to `composer.draft` and pass the
+saved text as `initialDraft` when you create the controller:
+
+```dart
+final controller = ChatController(
+  initialDraft: await storage.read('draft-$chatId') ?? '',
+);
+
+controller.composer.draft.addListener(() {
+  storage.write('draft-$chatId', controller.composer.draft.value);
+});
+```
+
+Debounce the write if your storage is slow; the listener runs on every
+keystroke.
 
 ### Chat header
 
@@ -1596,7 +1644,15 @@ in the selection menu. On keyboards:
 | Esc | Cancel the edit, the reply or the attachments |
 
 With a mouse, right-click opens the message menu and hovering a message
-shows Reply, React and More (`showHoverActions`).
+shows Reply, React and More. The hover buttons are on by default; turn them
+off with:
+
+```dart
+ChatView(
+  showHoverActions: false,
+  // ...
+)
+```
 
 ### Offline queue
 
@@ -1641,10 +1697,15 @@ Set `VoiceMessage.transcript` to show the text under the waveform. With
 `onTranscribe`, notes without a transcript get a "Transcribe" button:
 
 ```dart
-onTranscribe: (voice) async {
-  final text = await speechToText(voice.uri);
-  controller.update(voice.copyWith(transcript: text));
-},
+ChatView(
+  media: ChatMediaOptions(
+    onTranscribe: (voice) async {
+      final text = await speechToText(voice.uri);
+      controller.update(voice.copyWith(transcript: text));
+    },
+  ),
+  // ...
+)
 ```
 
 ### Checklists
@@ -1770,8 +1831,70 @@ user reads older messages, or are after `firstUnreadMessageId`, an "@"
 button with a counter appears above the scroll button. Each tap jumps to
 the next mention.
 
+Mentions are found by the `@Name` of the `currentUser`, so give it a
+`name`. Pass the people that can be mentioned in `mentionableUsers` to get
+suggestions while typing (see [Mentions](#mentions)).
+
 Tap a date separator or the floating date to pick a day and jump to it.
-From code, call `controller.scrollToDate(date)`.
+From code, call `controller.scrollToDate(date)`. It goes to the first
+message of that day, or the newest one if the date is later, and returns
+`false` when the conversation is empty:
+
+```dart
+IconButton(
+  icon: const Icon(Icons.event),
+  onPressed: () async {
+    final date = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (date != null) controller.scrollToDate(date);
+  },
+)
+```
+
+### System messages
+
+Use `SystemMessage` for notices like "Ana joined the group". It needs no
+author (it defaults to `SystemMessage.systemUser`):
+
+```dart
+controller.insert(SystemMessage(
+  id: 'sys-1',
+  createdAt: DateTime.now(),
+  text: 'Ana joined the group',
+));
+```
+
+System messages are drawn as centered text, without a bubble. They never
+group with other messages and ignore replies, reactions, receipts and
+delivery status. Their text is plain: markdown is not applied.
+
+Change the text style with `ChatTheme.systemMessageTextStyle`, or replace
+the notice with `systemMessageBuilder`. chatx centers the result and adds
+vertical spacing, so the builder only returns the content. For example, a
+pill:
+
+```dart
+ChatView(
+  builders: ChatBuilders(
+    systemMessageBuilder: (context, message) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        message.text,
+        textAlign: TextAlign.center,
+        style: ChatThemeData.of(context).systemMessageTextStyle,
+      ),
+    ),
+  ),
+  // ...
+)
+```
 
 ### Custom message types
 
@@ -1885,18 +2008,81 @@ your own widgets.
 Replace any part of the UI with the builders of `ChatBuilders`, passed as
 `ChatView.builders`:
 
-| Builder | Replaces |
-| --- | --- |
-| `bubbleBuilder` | Message bubbles. Receives the default bubble, so you can wrap it. |
-| `customMessageBuilder` | Content of `CustomMessage`s. |
-| `systemMessageBuilder` | `SystemMessage`s. |
-| `avatarBuilder` | Avatars. |
-| `inputBuilder` | The input bar. Reuse `ChatInput` to add buttons. |
-| `dateSeparatorBuilder` | Day labels. |
-| `typingIndicatorBuilder` | The typing indicator. |
-| `scrollToBottomBuilder` | The scroll-to-bottom button. |
-| `loadMoreIndicatorBuilder` | The spinner shown while loading history. |
-| `emptyStateBuilder` | The empty conversation placeholder. |
+| Builder | Arguments | Replaces |
+| --- | --- | --- |
+| `bubbleBuilder` | `(context, details, defaultBubble)` | Message bubbles. Receives the default bubble, so you can wrap it. |
+| `customMessageBuilder` | `(context, message, details)` | Content of `CustomMessage`s. |
+| `systemMessageBuilder` | `(context, message)` | `SystemMessage`s (see [System messages](#system-messages)). |
+| `avatarBuilder` | `(context, user)` | Avatars. |
+| `inputBuilder` | `(context, send, textController)` | The input bar. Reuse `ChatInput` to add buttons. |
+| `dateSeparatorBuilder` | `(context, day)` | Day labels. `day` is the local date at midnight. |
+| `typingIndicatorBuilder` | `(context, users)` | The typing indicator. `users` is never empty. |
+| `scrollToBottomBuilder` | `(context, unreadCount, scrollToBottom)` | The scroll-to-bottom button. |
+| `loadMoreIndicatorBuilder` | `(context)` | The spinner shown while loading history. |
+| `emptyStateBuilder` | `(context)` | The empty conversation placeholder. |
+
+`details` is a `ChatMessageDetails` with the `message`, `isOutgoing`,
+`isFirstInGroup` and `isLastInGroup`.
+
+Example: mark bubbles that carry your own metadata, and keep the rest as
+they are.
+
+```dart
+ChatView(
+  builders: ChatBuilders(
+    bubbleBuilder: (context, details, defaultBubble) {
+      if (details.message.metadata?['priority'] != 'high') return defaultBubble;
+      return Column(
+        crossAxisAlignment: details.isOutgoing
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.priority_high, size: 16, color: Colors.red),
+          defaultBubble,
+        ],
+      );
+    },
+  ),
+  // ...
+)
+```
+
+Example: your own avatars, day labels, typing indicator and empty state.
+
+```dart
+ChatView(
+  builders: ChatBuilders(
+    avatarBuilder: (context, user) => CircleAvatar(
+      backgroundImage:
+          user.avatarUrl == null ? null : NetworkImage(user.avatarUrl!),
+      child: user.avatarUrl == null
+          ? Text(user.name?.characters.firstOrNull ?? '?')
+          : null,
+    ),
+    dateSeparatorBuilder: (context, day) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(MaterialLocalizations.of(context).formatMediumDate(day)),
+    ),
+    typingIndicatorBuilder: (context, users) => Text(
+      users.length == 1
+          ? '${users.first.name} is typing…'
+          : '${users.length} people are typing…',
+    ),
+    scrollToBottomBuilder: (context, unreadCount, scrollToBottom) =>
+        FloatingActionButton.small(
+          onPressed: scrollToBottom,
+          child: Badge(
+            isLabelVisible: unreadCount > 0,
+            label: Text('$unreadCount'),
+            child: const Icon(Icons.arrow_downward),
+          ),
+        ),
+    emptyStateBuilder: (context) =>
+        const Center(child: Text('Say hi 👋')),
+  ),
+  // ...
+)
+```
 
 Example: add an attachment button to the input bar.
 
@@ -1928,10 +2114,50 @@ Besides `builders`, related `ChatView` options come in groups:
 | `media` | `ChatMediaOptions` | Images, files, video and voice notes |
 | `contentCallbacks` | `ChatContentCallbacks` | Polls, surveys, bot buttons, quick replies, locations, events, contacts, checklists, products, payments and calls |
 
-Other `ChatView` options: `showAvatars`, `showUserNames`,
-`showDateSeparators`, `enableMarkdown`, `enableJumboEmoji`,
-`groupingInterval`, `inputEnabled`, `inputMaxLength`, `onCopyText`,
-`textSanitizer`, `onMessageTap`, `onAvatarTap` and `scrollController`.
+Each group is a separate object, so a screen with several of them looks
+like this:
+
+```dart
+ChatView(
+  controller: controller,
+  currentUser: me,
+  onSend: send,
+  ai: ChatAiOptions(onRegenerate: regenerate),
+  media: ChatMediaOptions(onImageTap: openImage, onFileTap: openFile),
+  moderation: ChatModerationOptions(onReportMessage: report),
+  contentCallbacks: ChatContentCallbacks(onPollVote: vote),
+)
+```
+
+Other `ChatView` options, with their defaults:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `showAvatars` | `true` | Avatars next to incoming messages. |
+| `showUserNames` | `true` | Author name above incoming groups. |
+| `showDateSeparators` | `true` | Day labels between messages. |
+| `enableMarkdown` | `true` | Markdown in text messages. |
+| `enableJumboEmoji` | `true` | Messages with one to three emoji are shown large, without a bubble. |
+| `groupingInterval` | 5 minutes | Messages by the same author closer than this are grouped. |
+| `inputEnabled` | `true` | Whether the user can type. |
+| `inputMaxLength` | none | Maximum length of the input. |
+| `textSanitizer` | none | Transforms the text of messages and captions before it is shown, for example `ChatTextSanitizer.strip`. The stored messages don't change. |
+| `onCopyText` | none | Handles every copy action (see [Copying text](#copying-text)). |
+| `onMessageTap` | none | Called with the tapped message. |
+| `onAvatarTap` | none | Called with the user of the tapped avatar. |
+| `scrollController` | none | Your own controller for the message list. |
+
+```dart
+ChatView(
+  showUserNames: false,              // one-to-one chat
+  enableJumboEmoji: false,
+  groupingInterval: const Duration(minutes: 1),
+  inputMaxLength: 2000,
+  textSanitizer: ChatTextSanitizer.strip,
+  onAvatarTap: (user) => ChatUserProfile.show(context, user: user),
+  // ...
+)
+```
 
 ### Localization
 
