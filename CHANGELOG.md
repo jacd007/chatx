@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.4 - 2026-12-02
+
+Documentation only. No API or behavior changes.
+
+### Documentation
+
+- New README guide for system messages: `SystemMessage`,
+  `ChatTheme.systemMessageTextStyle` and `systemMessageBuilder`.
+- README examples for forwarding, drafts (`initialDraft` and
+  `composer.draft`), jump to date (`scrollToDate`), hover actions and
+  `controller.watch(id)`.
+- Option groups: an example that combines `ai`, `media`, `moderation` and
+  `contentCallbacks`, and a table of the other `ChatView` options with their
+  defaults.
+- Builders: the arguments of every builder, with examples for
+  `bubbleBuilder`, avatars, day labels, the typing indicator, the scroll
+  button and the empty state.
+- Snippets for voice transcripts and answer versions now show the option
+  group they belong to.
+- Dartdoc of `LocationMessage` and `ChatWordFilter` points at
+  `ChatBuilders.locationMapBuilder` and `ChatModerationOptions.wordFilter`.
+
 ## 0.2.3 - 2026-11-25
 
 Fixes for issues reported while integrating chatx 0.2.2 in an app.
