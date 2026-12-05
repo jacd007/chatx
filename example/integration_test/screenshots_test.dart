@@ -158,6 +158,32 @@ void main() {
     await shoot('05_bubble_styles');
   });
 
+  testWidgets('slide bubble: name inside and two-way swipe', (tester) async {
+    await open(tester, 'Slide bubble');
+    // Hold a swipe toward the start on an own bubble so the star shows
+    // beside it. Device events keep the test pointer crosshair out of the
+    // picture.
+    binding.shouldPropagateDevicePointerEvents = true;
+    void send(PointerEvent event) => binding.handlePointerEventForSource(
+          event,
+          source: TestBindingEventSource.device,
+        );
+    var position = tester.getCenter(find.byKey(const Key('chatx_bubble_s4')));
+    send(PointerDownEvent(pointer: 77, position: position));
+    for (var i = 0; i < 7; i++) {
+      const delta = Offset(-10, 0);
+      position += delta;
+      send(PointerMoveEvent(pointer: 77, position: position, delta: delta));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await settle(tester, 200);
+    await shoot('52_slide_bubble');
+    send(PointerUpEvent(pointer: 77, position: position));
+    // The binding requires the flag back before the test body ends.
+    binding.shouldPropagateDevicePointerEvents = false;
+    await settle(tester);
+  });
+
   testWidgets('dark mode', (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);

@@ -80,15 +80,12 @@ class _MessageRowState extends State<_MessageRow> {
             );
             final row = _buildRow(context, details);
             final swipe = view.swipeAction;
-            final streaming = message is TextMessage && message.isStreaming;
             final controller = view.controller;
             final selecting = controller.isSelecting;
+            // Two-way swipe wraps only the bubble, inside _buildRow.
             Widget content = swipe == null ||
-                    message is SystemMessage ||
-                    streaming ||
-                    selecting ||
-                    message.deletedAt != null ||
-                    message.scheduledFor != null
+                    view.swipeActions != null ||
+                    !_canSwipe(message)
                 ? row
                 : _SwipeToAction(
                     icon: swipe.icon,
@@ -116,6 +113,13 @@ class _MessageRowState extends State<_MessageRow> {
       ),
     );
   }
+
+  bool _canSwipe(ChatMessage message) =>
+      message is! SystemMessage &&
+      !(message is TextMessage && message.isStreaming) &&
+      !widget.state.widget.controller.isSelecting &&
+      message.deletedAt == null &&
+      message.scheduledFor == null;
 
   /// Adds Reply, React and More buttons beside the bubble while a mouse
   /// hovers the row. Touch devices never trigger it.
@@ -172,17 +176,33 @@ class _MessageRowState extends State<_MessageRow> {
       maxWidth: widget.maxBubbleWidth,
     );
     final name = message.author.displayName;
+    final slide = view.slideBubble;
     final tailInset =
         theme.bubbleTail == ChatBubbleTail.none ? 0.0 : theme.bubbleTailWidth;
-    final avatarInset =
-        !outgoing && view.showAvatars ? theme.avatarSize + 8 : 0.0;
+    // The slide bubble can move the avatar inside the bubble.
+    final avatarOutside = view.showAvatars &&
+        slide?.avatarPlacement != ChatSlideAvatarPlacement.inside;
+    final avatarInset = !outgoing && avatarOutside ? theme.avatarSize + 8 : 0.0;
+
+    Widget visibleBubble =
+        view.builders.bubbleBuilder?.call(context, details, bubble) ?? bubble;
+    final swipeActions = view.swipeActions;
+    if (swipeActions != null && _canSwipe(message)) {
+      visibleBubble = _SwipeBubble(
+        config: swipeActions,
+        onTriggered: (action) => widget.state._onSwipe(message, action),
+        child: visibleBubble,
+      );
+    }
 
     final column = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment:
           outgoing ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
-        if (!outgoing &&
+        // The slide bubble shows the name inside the bubble.
+        if (slide == null &&
+            !outgoing &&
             details.isFirstInGroup &&
             view.showUserNames &&
             name != null)
@@ -202,11 +222,7 @@ class _MessageRowState extends State<_MessageRow> {
               ),
             ),
           ),
-        _withHoverActions(
-          view.builders.bubbleBuilder?.call(context, details, bubble) ?? bubble,
-          message,
-          outgoing,
-        ),
+        _withHoverActions(visibleBubble, message, outgoing),
       ],
     );
 
@@ -217,7 +233,7 @@ class _MessageRowState extends State<_MessageRow> {
       row = Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          if (view.showAvatars) ...[
+          if (avatarOutside) ...[
             SizedBox(
               width: theme.avatarSize,
               child: details.isLastInGroup
@@ -399,55 +415,39 @@ class _Bubble extends StatelessWidget {
     final l10n = ChatLocalizations.of(context);
     final outgoing = details.isOutgoing;
     final jumbo = _isJumbo(message);
-    final bubbleStyle = theme.bubbleTextStyle(isOutgoing: outgoing);
+    // Jumbo emoji and stickers have no bubble, so no slide style either.
+    final slide = jumbo ? null : view.slideBubble;
+    final bubbleStyle = slide?.textStyleFor(theme, isOutgoing: outgoing) ??
+        theme.bubbleTextStyle(isOutgoing: outgoing);
     // Jumbo emoji have no bubble, so text uses the colors of the list.
     final textStyle = jumbo ? theme.incomingTextStyle : bubbleStyle;
     final textColor =
         textStyle.color ?? Theme.of(context).colorScheme.onSurface;
 
-    final round = Radius.circular(theme.bubbleRadius);
-    final tight = Radius.circular(theme.bubbleGroupedRadius);
-    final tail = jumbo ? ChatBubbleTail.none : theme.bubbleTail;
-    // Inside a group, corners on the author's side tighten so consecutive
-    // bubbles read as one block.
-    final authorTop = details.isFirstInGroup ? round : tight;
-    final authorBottom =
-        details.isLastInGroup && tail != ChatBubbleTail.none ? round : tight;
-    final radius = outgoing
-        ? BorderRadiusDirectional.only(
-            topStart: round,
-            bottomStart: round,
-            topEnd: authorTop,
-            bottomEnd: authorBottom,
-          )
-        : BorderRadiusDirectional.only(
-            topStart: authorTop,
-            bottomStart: authorBottom,
-            topEnd: round,
-            bottomEnd: round,
-          );
-    final shape = ChatBubbleBorder(
+    final bubbleRadius = slide?.radius ?? theme.bubbleRadius;
+    final shape = chatBubbleShape(
+      theme: theme,
+      details: details,
+      radius: bubbleRadius,
+      groupedRadius: slide?.groupedRadius ?? theme.bubbleGroupedRadius,
       side: jumbo
           ? BorderSide.none
-          : theme.bubbleBorderSide(isOutgoing: outgoing),
-      borderRadius: radius,
-      tail: tail,
-      showTail: switch (tail) {
-        ChatBubbleTail.bottom => details.isLastInGroup,
-        ChatBubbleTail.top => details.isFirstInGroup,
-        ChatBubbleTail.none => false,
-      },
-      tailAtEnd: outgoing,
-      tailWidth: theme.bubbleTailWidth,
-      tailHeight: theme.bubbleTailHeight,
+          : slide?.borderSideFor(theme, isOutgoing: outgoing) ??
+              theme.bubbleBorderSide(isOutgoing: outgoing),
+      tail: jumbo ? ChatBubbleTail.none : theme.bubbleTail,
     );
 
+    final footerLeading = slide?.footerLeadingBuilder?.call(context, details);
+    final timestampStyle =
+        theme.timestampTextStyle.merge(slide?.timestampStyle);
     final footer = _Footer(
       message: message,
       showStatus: outgoing,
-      color: textColor.withValues(alpha: 0.72),
-      style: theme.timestampTextStyle,
+      color: slide?.statusColor ?? textColor.withValues(alpha: 0.72),
+      readColor: slide?.readStatusColor,
+      style: timestampStyle,
       saved: view.controller.savedIds,
+      leading: footerLeading,
     );
 
     final replyToId = message.replyToId;
@@ -477,7 +477,7 @@ class _Bubble extends StatelessWidget {
     final direction = Directionality.of(context);
     final basePadding = jumbo
         ? const EdgeInsets.symmetric(horizontal: 4, vertical: 2)
-        : theme.bubblePadding.resolve(direction);
+        : (slide?.padding ?? theme.bubblePadding).resolve(direction);
     final tailPadding = shape.contentInsets.resolve(direction);
     // Width available to the content of fixed-width messages.
     final innerWidth =
@@ -501,7 +501,9 @@ class _Bubble extends StatelessWidget {
     }
 
     EdgeInsetsGeometry padding = basePadding.add(tailPadding);
-    final Widget body;
+    // Images and videos go almost edge to edge.
+    var edgeToEdge = false;
+    Widget body;
     if (message.deletedAt != null) {
       body = IntrinsicWidth(
         child: withQuote(stretch: true, [
@@ -583,13 +585,14 @@ class _Bubble extends StatelessWidget {
         case ImageMessage(:final caption):
           // Images go almost edge to edge; the caption keeps normal padding.
           const inset = 3.0;
+          edgeToEdge = true;
           padding = const EdgeInsets.all(inset).add(tailPadding);
           final gridWidth = maxWidth - inset * 2 - tailPadding.horizontal;
           final grid = _ImageGrid(
             state: state,
             message: message,
             width: gridWidth,
-            radius: math.max(0.0, theme.bubbleRadius - inset),
+            radius: math.max(0.0, bubbleRadius - inset),
           );
           body = SizedBox(
             width: gridWidth,
@@ -615,7 +618,9 @@ class _Bubble extends StatelessWidget {
                             message: message,
                             showStatus: outgoing,
                             color: Colors.white,
-                            style: theme.timestampTextStyle,
+                            readColor: slide?.readStatusColor,
+                            style: timestampStyle,
+                            leading: footerLeading,
                           ),
                         ),
                       ),
@@ -802,6 +807,7 @@ class _Bubble extends StatelessWidget {
           );
         case VideoMessage(:final caption):
           const inset = 3.0;
+          edgeToEdge = true;
           padding = const EdgeInsets.all(inset).add(tailPadding);
           final videoWidth = math.min(
             maxWidth - inset * 2 - tailPadding.horizontal,
@@ -811,7 +817,7 @@ class _Bubble extends StatelessWidget {
             state: state,
             message: message,
             width: videoWidth,
-            radius: math.max(0.0, theme.bubbleRadius - inset),
+            radius: math.max(0.0, bubbleRadius - inset),
           );
           body = SizedBox(
             width: videoWidth,
@@ -827,7 +833,9 @@ class _Bubble extends StatelessWidget {
                         message: message,
                         showStatus: outgoing,
                         color: Colors.white,
-                        style: theme.timestampTextStyle,
+                        readColor: slide?.readStatusColor,
+                        style: timestampStyle,
+                        leading: footerLeading,
                       ),
                     ),
                   ],
@@ -929,22 +937,74 @@ class _Bubble extends StatelessWidget {
     final author =
         outgoing ? l10n.you : (message.author.displayName ?? l10n.someone);
 
+    if (slide != null && !outgoing && details.isFirstInGroup) {
+      final showName = view.showUserNames;
+      final showAvatar = view.showAvatars &&
+          slide.avatarPlacement == ChatSlideAvatarPlacement.inside;
+      if (showName || showAvatar) {
+        // Media bubbles have a thin inset; the header keeps normal padding.
+        final headerPadding = edgeToEdge
+            ? EdgeInsets.fromLTRB(
+                math.max(0, basePadding.left - 3),
+                math.max(0, basePadding.top - 3),
+                math.max(0, basePadding.right - 3),
+                6,
+              )
+            : const EdgeInsets.only(bottom: 4);
+        body = SlideHeaderLayout(
+          header: Padding(
+            padding: headerPadding,
+            child: SlideBubbleHeader(
+              author: message.author,
+              details: details,
+              style: slide,
+              showName: showName,
+              showAvatar: showAvatar,
+              avatarBuilder: view.builders.avatarBuilder,
+              onAvatarTap: view.onAvatarTap == null
+                  ? null
+                  : () => view.onAvatarTap!(message.author),
+            ),
+          ),
+          body: body,
+        );
+      }
+    }
+
+    Widget surface(Widget child) {
+      if (slide == null) {
+        return Material(
+          key: Key('chatx_bubble_${message.id}'),
+          color: jumbo
+              ? Colors.transparent
+              : theme.bubbleColor(isOutgoing: outgoing),
+          shape: shape,
+          elevation: jumbo ? 0 : theme.bubbleElevation,
+          shadowColor: theme.bubbleShadowColor,
+          clipBehavior: Clip.antiAlias,
+          child: child,
+        );
+      }
+      return SlideBubbleSurface(
+        materialKey: Key('chatx_bubble_${message.id}'),
+        shape: shape,
+        color: slide.colorFor(theme, isOutgoing: outgoing),
+        gradient: slide.gradientFor(isOutgoing: outgoing),
+        shadows: slide.shadows,
+        elevation: theme.bubbleElevation,
+        shadowColor: theme.bubbleShadowColor,
+        child: child,
+      );
+    }
+
     return Semantics(
       container: true,
       label: '$author,',
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: Builder(
-          builder: (anchor) => Material(
-            key: Key('chatx_bubble_${message.id}'),
-            color: jumbo
-                ? Colors.transparent
-                : theme.bubbleColor(isOutgoing: outgoing),
-            shape: shape,
-            elevation: jumbo ? 0 : theme.bubbleElevation,
-            shadowColor: theme.bubbleShadowColor,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
+          builder: (anchor) => surface(
+            InkWell(
               customBorder: shape,
               onTap: () => state._handleTap(message, anchor),
               onLongPress: () => state._handleLongPress(message, anchor),
@@ -1372,6 +1432,8 @@ class _Footer extends StatelessWidget {
     required this.color,
     required this.style,
     this.saved,
+    this.readColor,
+    this.leading,
   });
 
   final ChatMessage message;
@@ -1379,6 +1441,12 @@ class _Footer extends StatelessWidget {
   final Color color;
   final TextStyle style;
   final ValueListenable<Set<String>>? saved;
+
+  /// Color of the `read` status icon. Defaults to the theme.
+  final Color? readColor;
+
+  /// Shown before everything else, for example a "Translate" link.
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -1448,11 +1516,15 @@ class _Footer extends StatelessWidget {
                   )
                 : const SizedBox.shrink(),
           ),
+        if (leading case final leading?) ...[
+          DefaultTextStyle.merge(style: textStyle, child: leading),
+          const SizedBox(width: 6),
+        ],
         if (expiresAt != null) _ExpiryBadge(expiresAt: expiresAt, color: color),
         label,
         if (showStatus && status != null && scheduledFor == null) ...[
           const SizedBox(width: 4),
-          MessageStatusIcon(status: status, color: color),
+          MessageStatusIcon(status: status, color: color, readColor: readColor),
         ],
       ],
     );

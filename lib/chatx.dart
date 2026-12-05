@@ -74,6 +74,13 @@ export 'src/widgets/chat_input.dart';
 export 'src/widgets/chat_media_gallery.dart';
 export 'src/widgets/chat_people.dart';
 export 'src/widgets/chat_search_bar.dart';
+export 'src/widgets/chat_slide_bubble.dart'
+    show
+        ChatSlideAuthorBuilder,
+        ChatSlideAvatarPlacement,
+        ChatSlideBubble,
+        ChatSlideBubbleStyle,
+        ChatSlideFooterBuilder;
 export 'src/widgets/chat_view.dart';
 export 'src/widgets/chat_view_options.dart';
 export 'src/widgets/message_status_icon.dart';

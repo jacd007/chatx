@@ -31,6 +31,7 @@ import 'chat_builders.dart';
 import 'chat_header.dart';
 import 'chat_input.dart';
 import 'chat_people.dart';
+import 'chat_slide_bubble.dart';
 import 'chat_view_options.dart';
 import 'message_status_icon.dart';
 import 'typing_indicator.dart';
@@ -46,6 +47,7 @@ part 'chat_view/message_row.dart';
 part 'chat_view/power_content.dart';
 part 'chat_view/rich_content.dart';
 part 'chat_view/survey.dart';
+part 'chat_view/swipe_bubble.dart';
 part 'chat_view/swipe_to_action.dart';
 
 /// A complete conversation screen: message list plus input bar.
@@ -97,6 +99,8 @@ class ChatView extends StatefulWidget {
     this.messageMenuStyle = ChatMessageMenuStyle.bottomSheet,
     this.messageMenuTrigger = ChatMessageMenuTrigger.longPress,
     this.swipeAction = const ChatSwipeAction.reply(),
+    this.swipeActions,
+    this.slideBubble,
     this.onRetry,
     this.onLinkTap,
     this.linkPolicy = const ChatLinkPolicy(),
@@ -214,6 +218,14 @@ class ChatView extends StatefulWidget {
   /// What happens when the user swipes a bubble sideways. Defaults to
   /// swipe-to-reply. Set to `null` to disable swiping.
   final ChatSwipeAction? swipeAction;
+
+  /// Two-way swipe on the bubble, with one action for each direction. When
+  /// set, it replaces [swipeAction]. See [ChatSwipeActions].
+  final ChatSwipeActions? swipeActions;
+
+  /// Turns on the slide bubble design for every message. When `null`, the
+  /// default bubbles are used. See [ChatSlideBubbleStyle].
+  final ChatSlideBubbleStyle? slideBubble;
 
   /// Called when the user taps "retry" on a message with
   /// [MessageStatus.failed]. When `null`, no retry button is shown.
@@ -1225,8 +1237,8 @@ class _ChatViewState extends State<ChatView> {
     widget.controller.composer.startReply(message);
   }
 
-  void _onSwipe(ChatMessage message) {
-    final action = widget.swipeAction;
+  void _onSwipe(ChatMessage message, [ChatSwipeAction? custom]) {
+    final action = custom ?? widget.swipeAction;
     if (action == null) return;
     final onTriggered = action.onTriggered;
     if (onTriggered != null) {
@@ -1647,8 +1659,10 @@ class _ChatViewState extends State<ChatView> {
         final maxBubbleWidth = math.max(
           0.0,
           math.min(
-            theme.maxBubbleWidth,
-            available * theme.maxBubbleWidthFactor,
+            widget.slideBubble?.maxWidth ?? theme.maxBubbleWidth,
+            available *
+                (widget.slideBubble?.maxWidthFactor ??
+                    theme.maxBubbleWidthFactor),
           ),
         );
         Widget item(BuildContext context, _Entry entry) => KeyedSubtree(

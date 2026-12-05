@@ -13,6 +13,7 @@ class MessageStatusIcon extends StatelessWidget {
     super.key,
     required this.status,
     this.color,
+    this.readColor,
     this.size = 15,
   });
 
@@ -22,6 +23,9 @@ class MessageStatusIcon extends StatelessWidget {
   /// Color of every state except `read` and `failed`. Defaults to the
   /// ambient icon color.
   final Color? color;
+
+  /// Color of the `read` state. Defaults to [ChatThemeData.readStatusColor].
+  final Color? readColor;
 
   /// Icon size.
   final double size;
@@ -50,7 +54,7 @@ class MessageStatusIcon extends StatelessWidget {
         ),
       MessageStatus.read => (
           Icons.done_all_rounded,
-          theme.readStatusColor,
+          readColor ?? theme.readStatusColor,
           l10n.statusRead
         ),
       MessageStatus.failed => (

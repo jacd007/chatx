@@ -40,7 +40,11 @@ ChatController buildConversation() {
   );
 }
 
-Future<void> pumpGolden(WidgetTester tester, Brightness brightness) async {
+Future<void> pumpGolden(
+  WidgetTester tester,
+  Brightness brightness, {
+  ChatSlideBubbleStyle? slideBubble,
+}) async {
   tester.view.physicalSize = const Size(400, 820);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -61,6 +65,7 @@ Future<void> pumpGolden(WidgetTester tester, Brightness brightness) async {
           onSend: (_) {},
           onRetry: (_) {},
           onLinkTap: (_) {},
+          slideBubble: slideBubble,
         ),
       ),
     ),
@@ -82,6 +87,31 @@ void main() {
     await expectLater(
       find.byType(ChatView),
       matchesGoldenFile('goldens/chat_view_dark.png'),
+    );
+  });
+
+  const slide = ChatSlideBubbleStyle(
+    outgoingGradient: LinearGradient(
+      colors: [Color(0xFF0F766E), Color(0xFF115E59)],
+    ),
+    authorColors: [Color(0xFFC2410C)],
+    avatarPlacement: ChatSlideAvatarPlacement.inside,
+    insideAvatarSize: 24,
+  );
+
+  testWidgets('slide bubble, light', (tester) async {
+    await pumpGolden(tester, Brightness.light, slideBubble: slide);
+    await expectLater(
+      find.byType(ChatView),
+      matchesGoldenFile('goldens/chat_view_slide_light.png'),
+    );
+  });
+
+  testWidgets('slide bubble, dark', (tester) async {
+    await pumpGolden(tester, Brightness.dark, slideBubble: slide);
+    await expectLater(
+      find.byType(ChatView),
+      matchesGoldenFile('goldens/chat_view_slide_dark.png'),
     );
   });
 }
