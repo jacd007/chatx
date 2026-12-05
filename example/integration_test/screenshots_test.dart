@@ -184,6 +184,29 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('link previews: cards and preview while typing', (tester) async {
+    await open(tester, 'Link previews');
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('chatx_link_preview_loading')),
+    );
+    await tester.enterText(
+      find.byKey(const Key('chatx_input_field')),
+      'Meet here https://trails.example/coastal-walk',
+    );
+    await waitFor(
+      tester,
+      find.descendant(
+        of: find.byKey(const Key('chatx_composer_link_preview')),
+        matching: find.text('Coastal walk, 6 km'),
+      ),
+    );
+    // Without the keyboard, the cards above stay in view.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settle(tester, 900);
+    await shoot('53_link_previews');
+  });
+
   testWidgets('dark mode', (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);

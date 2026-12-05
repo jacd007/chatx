@@ -74,10 +74,12 @@ class PollOption {
   int get hashCode => Object.hash(id, text, Object.hashAll(voterIds));
 }
 
-/// Metadata of a link shown as a card under a [TextMessage].
+/// Metadata of a link shown as a card under a message.
 ///
-/// chatx never fetches anything: your app or backend fills these fields
-/// (for example from Open Graph tags) and sets [TextMessage.linkPreview].
+/// Set it on `TextMessage.linkPreview` (or on the `linkPreview` of an image
+/// or video caption), usually filled by your backend from Open Graph tags.
+/// `ChatView` can also resolve previews for you: see
+/// `ChatLinkPreviewOptions`.
 @immutable
 class ChatLinkPreview {
   /// Creates link preview data.
@@ -87,6 +89,10 @@ class ChatLinkPreview {
     this.description,
     this.imageUri,
     this.siteName,
+    this.faviconUri,
+    this.imageWidth,
+    this.imageHeight,
+    this.isVideo = false,
   });
 
   /// The link. Tapping the card calls `ChatView.onLinkTap` with it, if the
@@ -105,6 +111,44 @@ class ChatLinkPreview {
   /// Site name, for example "GitHub". Defaults to the host of [url].
   final String? siteName;
 
+  /// Small site icon shown next to [siteName], loaded like [ChatImage.uri].
+  final String? faviconUri;
+
+  /// Width of [imageUri] in pixels, if known. With [imageHeight], it lets
+  /// `ChatLinkPreviewLayout.auto` pick a large or compact card.
+  final double? imageWidth;
+
+  /// Height of [imageUri] in pixels, if known.
+  final double? imageHeight;
+
+  /// Whether the link is a video. The card shows a play icon on the image.
+  final bool isVideo;
+
+  /// Returns a copy with the given fields replaced.
+  ChatLinkPreview copyWith({
+    String? url,
+    String? title,
+    String? description,
+    String? imageUri,
+    String? siteName,
+    String? faviconUri,
+    double? imageWidth,
+    double? imageHeight,
+    bool? isVideo,
+  }) {
+    return ChatLinkPreview(
+      url: url ?? this.url,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      imageUri: imageUri ?? this.imageUri,
+      siteName: siteName ?? this.siteName,
+      faviconUri: faviconUri ?? this.faviconUri,
+      imageWidth: imageWidth ?? this.imageWidth,
+      imageHeight: imageHeight ?? this.imageHeight,
+      isVideo: isVideo ?? this.isVideo,
+    );
+  }
+
   @override
   bool operator ==(Object other) =>
       other is ChatLinkPreview &&
@@ -112,10 +156,18 @@ class ChatLinkPreview {
       other.title == title &&
       other.description == description &&
       other.imageUri == imageUri &&
-      other.siteName == siteName;
+      other.siteName == siteName &&
+      other.faviconUri == faviconUri &&
+      other.imageWidth == imageWidth &&
+      other.imageHeight == imageHeight &&
+      other.isVideo == isVideo;
 
   @override
-  int get hashCode => Object.hash(url, title, description, imageUri, siteName);
+  int get hashCode => Object.hash(url, title, description, imageUri, siteName,
+      faviconUri, imageWidth, imageHeight, isVideo);
+
+  @override
+  String toString() => 'ChatLinkPreview($url)';
 }
 
 /// Summary of the thread started from a message.

@@ -547,32 +547,33 @@ class _Bubble extends StatelessWidget {
                   ),
                 )
               else
-                pastVersion
-                    ? _richText(message.text, textStyle, theme)
-                    : _currentText(message, theme, textStyle, textColor),
-              if (message.sources.isNotEmpty && !message.isStreaming)
-                _SourceChips(
+                _LinkPreviewSlot(
                   state: state,
-                  message: message,
-                  textColor: textColor,
-                ),
-              if (message.buttons.isNotEmpty)
-                _MessageButtons(
-                  state: state,
-                  message: message,
-                  textColor: textColor,
-                  accent: accent,
-                ),
-              if (linkPreview != null) ...[
-                const SizedBox(height: 8),
-                _LinkPreviewCard(
-                  state: state,
-                  preview: linkPreview,
+                  details: details,
+                  text: message.text,
+                  messagePreview: linkPreview,
                   textColor: textColor,
                   accent: accent,
                   maxWidth: innerWidth,
+                  textWidget: pastVersion
+                      ? _richText(message.text, textStyle, theme)
+                      : _currentText(message, theme, textStyle, textColor),
+                  between: [
+                    if (message.sources.isNotEmpty && !message.isStreaming)
+                      _SourceChips(
+                        state: state,
+                        message: message,
+                        textColor: textColor,
+                      ),
+                    if (message.buttons.isNotEmpty)
+                      _MessageButtons(
+                        state: state,
+                        message: message,
+                        textColor: textColor,
+                        accent: accent,
+                      ),
+                  ],
                 ),
-              ],
               const SizedBox(height: 3),
               Align(alignment: AlignmentDirectional.centerEnd, child: footer),
             ]),
@@ -582,7 +583,7 @@ class _Bubble extends StatelessWidget {
           body = hasAiExtras
               ? SizedBox(width: innerWidth, child: content)
               : content;
-        case ImageMessage(:final caption):
+        case ImageMessage(:final caption, linkPreview: final captionPreview):
           // Images go almost edge to edge; the caption keeps normal padding.
           const inset = 3.0;
           edgeToEdge = true;
@@ -639,7 +640,16 @@ class _Bubble extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _richText(caption, textStyle, theme),
+                      _LinkPreviewSlot(
+                        state: state,
+                        details: details,
+                        text: caption,
+                        messagePreview: captionPreview,
+                        textColor: textColor,
+                        accent: accent,
+                        maxWidth: innerWidth,
+                        textWidget: _richText(caption, textStyle, theme),
+                      ),
                       const SizedBox(height: 3),
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
@@ -805,7 +815,7 @@ class _Bubble extends StatelessWidget {
               footer,
             ],
           );
-        case VideoMessage(:final caption):
+        case VideoMessage(:final caption, linkPreview: final captionPreview):
           const inset = 3.0;
           edgeToEdge = true;
           padding = const EdgeInsets.all(inset).add(tailPadding);
@@ -852,7 +862,16 @@ class _Bubble extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _richText(caption, textStyle, theme),
+                      _LinkPreviewSlot(
+                        state: state,
+                        details: details,
+                        text: caption,
+                        messagePreview: captionPreview,
+                        textColor: textColor,
+                        accent: accent,
+                        maxWidth: innerWidth,
+                        textWidget: _richText(caption, textStyle, theme),
+                      ),
                       const SizedBox(height: 3),
                       Align(
                         alignment: AlignmentDirectional.centerEnd,

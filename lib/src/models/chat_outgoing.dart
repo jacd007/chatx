@@ -35,7 +35,13 @@ sealed class ChatOutgoing {
 /// Text typed in the input, a suggested prompt or a quick reply.
 final class OutgoingText extends ChatOutgoing {
   /// Creates an outgoing text.
-  const OutgoingText(this.text, {super.replyTo, this.scheduledFor});
+  const OutgoingText(
+    this.text, {
+    super.replyTo,
+    this.scheduledFor,
+    this.linkPreview,
+    this.linkPreviewDismissed = false,
+  });
 
   /// The text, with chatx's markdown subset.
   final String text;
@@ -44,15 +50,28 @@ final class OutgoingText extends ChatOutgoing {
   /// Requires [ChatSendFeature.schedule].
   final DateTime? scheduledFor;
 
+  /// The link preview shown above the input when the user sent the text.
+  /// `null` when there was none, the user closed it, or it had not loaded
+  /// yet. Store it in `TextMessage.linkPreview`. Requires
+  /// `ChatLinkPreviewOptions.showInComposer`.
+  final ChatLinkPreview? linkPreview;
+
+  /// Whether the user closed the link preview above the input. Store it in
+  /// `TextMessage.hideLinkPreview` so the message shows no preview.
+  final bool linkPreviewDismissed;
+
   @override
   bool operator ==(Object other) =>
       other is OutgoingText &&
       other.text == text &&
       other.replyTo == replyTo &&
-      other.scheduledFor == scheduledFor;
+      other.scheduledFor == scheduledFor &&
+      other.linkPreview == linkPreview &&
+      other.linkPreviewDismissed == linkPreviewDismissed;
 
   @override
-  int get hashCode => Object.hash(text, replyTo, scheduledFor);
+  int get hashCode => Object.hash(
+      text, replyTo, scheduledFor, linkPreview, linkPreviewDismissed);
 
   @override
   String toString() => 'OutgoingText($text)';

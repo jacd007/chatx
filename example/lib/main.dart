@@ -10,6 +10,7 @@ import 'pages/basic_chat_page.dart';
 import 'pages/bubble_styles_page.dart';
 import 'pages/community_page.dart';
 import 'pages/custom_look_page.dart';
+import 'pages/link_previews_page.dart';
 import 'pages/media_page.dart';
 import 'pages/pagination_page.dart';
 import 'pages/slide_bubble_page.dart';
@@ -114,6 +115,12 @@ class DemoListPage extends StatelessWidget {
         'Name inside, gradients, two-way swipe',
         Icons.swipe_outlined,
         (_) => const SlideBubblePage(),
+      ),
+      (
+        'Link previews',
+        'Resolver, card layouts, preview while typing',
+        Icons.link,
+        (_) => const LinkPreviewsPage(),
       ),
       (
         'Custom look',
