@@ -4,12 +4,12 @@ import '../models/chat_message.dart';
 import 'fetcher_stub.dart' if (dart.library.io) 'fetcher_io.dart' as impl;
 
 /// A ready-made resolver that downloads a page and reads its Open Graph
-/// tags. Pass it as `ChatLinkPreviewOptions.resolver`.
+/// tags. Pass its [call] method as `ChatLinkPreviewOptions.resolver`.
 ///
 /// ```dart
 /// ChatView(
 ///   linkPreviews: ChatLinkPreviewOptions(
-///     resolver: const ChatLinkPreviewFetcher(),
+///     resolver: const ChatLinkPreviewFetcher().call,
 ///   ),
 ///   // ...
 /// )

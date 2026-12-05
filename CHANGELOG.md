@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.2 - 2026-12-05
+
+Documentation only. No API or behavior changes.
+
+### Documentation
+
+- The `ChatLinkPreviewFetcher` examples in the README and the dartdoc pass
+  `const ChatLinkPreviewFetcher().call` as the resolver. The previous form,
+  `const ChatLinkPreviewFetcher()`, works but triggers the
+  `implicit_call_tearoffs` lint of `flutter_lints`.
+
 ## 0.3.1 - 2026-12-05
 
 Automatic link previews. Without `ChatView.linkPreviews`, previews work as
