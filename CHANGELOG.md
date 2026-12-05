@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## 0.3.1 - Unreleased
+## 0.3.1 - 2026-12-05
 
 Automatic link previews. Without `ChatView.linkPreviews`, previews work as
 before.
@@ -32,7 +32,7 @@ before.
 - `TextMessage.hideLinkPreview` to show no preview for a message.
 - Example app: a "Link previews" demo.
 
-## 0.3.0 - Unreleased
+## 0.3.0 - 2026-12-05
 
 New optional bubble design and two-way swipe. Existing bubbles and the
 default swipe to reply do not change.
