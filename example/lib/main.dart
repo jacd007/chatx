@@ -12,6 +12,7 @@ import 'pages/community_page.dart';
 import 'pages/custom_look_page.dart';
 import 'pages/media_page.dart';
 import 'pages/pagination_page.dart';
+import 'pages/slide_bubble_page.dart';
 import 'pages/support_bot_page.dart';
 
 void main() => runApp(const ChatxExampleApp());
@@ -107,6 +108,12 @@ class DemoListPage extends StatelessWidget {
         'Tail, radius, shadow and outline',
         Icons.chat_bubble_outline,
         (_) => const BubbleStylesPage(),
+      ),
+      (
+        'Slide bubble',
+        'Name inside, gradients, two-way swipe',
+        Icons.swipe_outlined,
+        (_) => const SlideBubblePage(),
       ),
       (
         'Custom look',

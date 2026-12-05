@@ -83,6 +83,10 @@ follows your app's theme.
 - **Translation.** Translate any message with your own service and switch
   back to the original.
 - **Replies.** Swipe a bubble to reply. Quotes jump to the original message.
+  Or give each swipe direction its own action.
+- **Slide bubble.** An optional bubble design with the author name (or any
+  widget) inside the bubble, gradients, custom shadows and a slot before the
+  time.
 - **Reactions, editing and deleting** from a menu that opens as a bottom
   sheet or as a popup, on long press or on tap.
 - **Delivery status.** Sending, sent, delivered, read and failed, with retry.
@@ -198,6 +202,7 @@ follows your app's theme.
   - [Custom message types](#custom-message-types)
   - [Theming](#theming)
   - [Bubble shape](#bubble-shape)
+  - [Slide bubble](#slide-bubble)
   - [Builders](#builders)
   - [Option groups](#option-groups)
   - [Localization](#localization)
@@ -826,6 +831,38 @@ ChatView(
 The bubble follows the finger with a spring, and a haptic tick marks the
 point where releasing triggers the action. Screen reader users get the same
 action in their actions menu.
+
+#### Two-way swipe
+
+`swipeActions` gives each direction its own action. Only the bubble moves,
+and the icon of the action follows the edge of the bubble. The icon grows
+while the user drags and turns fully opaque past `threshold`, with a haptic
+tick. When the user lets go, the bubble slides back with `snapCurve` and the
+action runs if the drag passed the threshold. A direction without an action
+does not move. When `swipeActions` is set, it replaces `swipeAction`.
+
+```dart
+ChatView(
+  swipeActions: ChatSwipeActions(
+    towardEnd: const ChatSwipeAction.reply(),
+    towardStart: ChatSwipeAction(
+      icon: Icons.star_rounded,
+      label: 'Star',
+      color: Colors.amber,
+      onTriggered: (message) => star(message),
+    ),
+    threshold: 56, // default
+    maxOffset: 80, // default
+    snapCurve: Curves.easeOut, // default
+    haptics: true, // default
+  ),
+  // ...
+)
+```
+
+`towardStart` is a swipe to the left in left-to-right layouts, and to the
+right in right-to-left layouts. Both actions are also available to screen
+readers.
 
 ### Message menu
 
@@ -2002,6 +2039,73 @@ ChatView(
 Every bubble of a group reserves the tail space, so bubbles with and without
 a tail stay aligned. The shape is also available as `ChatBubbleBorder` for
 your own widgets.
+
+### Slide bubble
+
+<img src="https://raw.githubusercontent.com/jacd007/chatx/main/doc/screenshots/52_slide_bubble.png" width="260" alt="Slide bubble with author names inside, a gradient and a swipe action">
+
+The slide bubble is an optional design. Turn it on with `slideBubble`. When
+it is `null` (the default), bubbles look as before.
+
+```dart
+ChatView(
+  slideBubble: ChatSlideBubbleStyle(
+    outgoingGradient: const LinearGradient(
+      colors: [Color(0xFFE2725B), Color(0xFFC2410C)],
+    ),
+    outgoingTextStyle: const TextStyle(color: Colors.white),
+    incomingColor: const Color(0xFFF3EDE3),
+    authorColors: const [Color(0xFF0F766E), Color(0xFFB45309)],
+    avatarPlacement: ChatSlideAvatarPlacement.inside,
+    footerLeadingBuilder: (context, details) =>
+        canTranslate(details.message) ? const Text('Translate') : null,
+  ),
+  swipeActions: ChatSwipeActions(/* ... */), // optional, see above
+  // ...
+)
+```
+
+- **Author name inside the bubble**, on the first message of each group by
+  another user. It respects `showUserNames`. By default it shows the name
+  and the role badge. `authorBuilder` replaces it with any widget:
+
+  ```dart
+  ChatSlideBubbleStyle(
+    authorBuilder: (context, author, details) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(author.name ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
+        if (isVerified(author)) const Icon(Icons.verified, size: 14),
+      ],
+    ),
+  )
+  ```
+
+- **Author colors.** `authorColors` gives each author a color from the list.
+  The same author always gets the same color.
+- **Avatar.** It stays beside the bubble by default. With
+  `ChatSlideAvatarPlacement.inside`, it moves next to the name, at
+  `insideAvatarSize`.
+- **Colors.** Solid colors or gradients per direction, text styles, outlines
+  and `shadows`. Fields left `null` use the values of `ChatTheme`, so the
+  bubbles follow light and dark mode.
+- **Shape.** `radius`, `groupedRadius`, `padding`, `maxWidth` and
+  `maxWidthFactor`. The tail is always `ChatTheme.bubbleTail`.
+- **Footer.** `timestampStyle`, `statusColor`, `readStatusColor`, and
+  `footerLeadingBuilder` for a widget before the time.
+
+It applies to every message type with a bubble. Stickers and jumbo emoji keep
+no bubble. To use the design outside `ChatView`, for example in a
+`bubbleBuilder`, use the `ChatSlideBubble` widget:
+
+```dart
+ChatSlideBubble(
+  details: details,
+  style: const ChatSlideBubbleStyle(incomingColor: Color(0xFFF3EDE3)),
+  footer: Text(time),
+  child: Text(text),
+)
+```
 
 ### Builders
 

@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.0 - Unreleased
+
+New optional bubble design and two-way swipe. Existing bubbles and the
+default swipe to reply do not change.
+
+### Added
+
+- `ChatView.slideBubble` with `ChatSlideBubbleStyle`: the author name
+  inside the bubble (text by default, any widget with `authorBuilder`), a
+  stable color per author (`authorColors`), the avatar inside or outside
+  (`ChatSlideAvatarPlacement`), solid colors or gradients, text styles,
+  outlines, shadows, radius, padding, maximum width, timestamp and status
+  colors, and `footerLeadingBuilder` for a widget before the time. Fields
+  left `null` use `ChatTheme`.
+- `ChatSlideBubble`, the same design as a standalone widget.
+- `ChatView.swipeActions` with `ChatSwipeActions`: one action for each
+  swipe direction. Only the bubble moves, the icon follows its edge, and
+  the bubble slides back with `snapCurve` (`Curves.easeOut` by default).
+  Threshold, maximum offset, duration, haptics and icon size are
+  configurable. It replaces `swipeAction` when set, and works with any
+  bubble design and with right-to-left layouts.
+- `ChatSwipeAction.color` for the icon color.
+- `MessageStatusIcon.readColor` for the color of the `read` state.
+- Example app: a "Slide bubble" demo.
+
 ## 0.2.4 - 2026-12-02
 
 Documentation only. No API or behavior changes.

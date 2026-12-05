@@ -124,11 +124,15 @@ class ChatSwipeAction {
     required this.icon,
     required ValueChanged<ChatMessage> this.onTriggered,
     this.label,
+    this.color,
   });
 
   /// Swipe to reply: starts a reply through `ChatComposerController.startReply`.
-  const ChatSwipeAction.reply({this.icon = Icons.reply_rounded, this.label})
-      : onTriggered = null;
+  const ChatSwipeAction.reply({
+    this.icon = Icons.reply_rounded,
+    this.label,
+    this.color,
+  }) : onTriggered = null;
 
   /// Icon shown behind the bubble while swiping.
   final IconData icon;
@@ -139,6 +143,100 @@ class ChatSwipeAction {
 
   /// Accessibility label. Defaults to the localized "Reply".
   final String? label;
+
+  /// Color of the icon. Defaults to `ChatThemeData.typingIndicatorColor`.
+  final Color? color;
+}
+
+/// Two independent swipe actions, one for each direction.
+///
+/// Set it on `ChatView.swipeActions`. Only the bubble moves, and the icon of
+/// the action follows the edge of the bubble that the swipe uncovers. The
+/// icon grows while the user drags and is fully opaque once the drag passes
+/// [threshold]. A haptic tick marks that point. When the user lets go, the
+/// bubble slides back with [snapCurve], and the action runs if the drag
+/// passed [threshold].
+///
+/// A direction without an action does not move. Directions follow the text
+/// direction: [towardStart] is a swipe to the left in left-to-right layouts.
+///
+/// ```dart
+/// ChatView(
+///   swipeActions: ChatSwipeActions(
+///     towardEnd: const ChatSwipeAction.reply(),
+///     towardStart: ChatSwipeAction(
+///       icon: Icons.forward_rounded,
+///       label: 'Forward',
+///       onTriggered: (message) => forward(message),
+///     ),
+///   ),
+///   // ...
+/// )
+/// ```
+@immutable
+class ChatSwipeActions {
+  /// Creates swipe actions. Give at least one of [towardStart] and
+  /// [towardEnd].
+  const ChatSwipeActions({
+    this.towardStart,
+    this.towardEnd,
+    this.threshold = 56,
+    this.maxOffset = 80,
+    this.snapDuration = const Duration(milliseconds: 250),
+    this.snapCurve = Curves.easeOut,
+    this.haptics = true,
+    this.iconSize = 24,
+  })  : assert(threshold > 0),
+        assert(maxOffset >= threshold);
+
+  /// Action for a swipe toward the start side (left in left-to-right
+  /// layouts). `null` keeps the bubble still in that direction.
+  final ChatSwipeAction? towardStart;
+
+  /// Action for a swipe toward the end side (right in left-to-right
+  /// layouts). `null` keeps the bubble still in that direction.
+  final ChatSwipeAction? towardEnd;
+
+  /// Drag distance, in logical pixels, past which releasing runs the action.
+  final double threshold;
+
+  /// Maximum distance the bubble moves.
+  final double maxOffset;
+
+  /// Duration of the slide back.
+  final Duration snapDuration;
+
+  /// Curve of the slide back.
+  final Curve snapCurve;
+
+  /// Whether to play a haptic tick when the drag passes [threshold].
+  final bool haptics;
+
+  /// Size of the action icon.
+  final double iconSize;
+
+  /// Returns a copy with the given fields replaced.
+  ChatSwipeActions copyWith({
+    ChatSwipeAction? towardStart,
+    ChatSwipeAction? towardEnd,
+    double? threshold,
+    double? maxOffset,
+    Duration? snapDuration,
+    Curve? snapCurve,
+    bool? haptics,
+    double? iconSize,
+  }) {
+    return ChatSwipeActions(
+      towardStart: towardStart ?? this.towardStart,
+      towardEnd: towardEnd ?? this.towardEnd,
+      threshold: threshold ?? this.threshold,
+      maxOffset: maxOffset ?? this.maxOffset,
+      snapDuration: snapDuration ?? this.snapDuration,
+      snapCurve: snapCurve ?? this.snapCurve,
+      haptics: haptics ?? this.haptics,
+      iconSize: iconSize ?? this.iconSize,
+    );
+  }
 }
 
 /// Called when the user picks or taps a reaction.
