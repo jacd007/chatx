@@ -44,13 +44,15 @@ Future<void> pumpGolden(
   WidgetTester tester,
   Brightness brightness, {
   ChatSlideBubbleStyle? slideBubble,
+  ChatLinkPreviewOptions? linkPreviews,
+  ChatController? controller,
 }) async {
   tester.view.physicalSize = const Size(400, 820);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
-  final controller = buildConversation();
-  addTearDown(controller.dispose);
+  final chat = controller ?? buildConversation();
+  addTearDown(chat.dispose);
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -60,12 +62,13 @@ Future<void> pumpGolden(
       ),
       home: Scaffold(
         body: ChatView(
-          controller: controller,
+          controller: chat,
           currentUser: me,
           onSend: (_) {},
           onRetry: (_) {},
           onLinkTap: (_) {},
           slideBubble: slideBubble,
+          linkPreviews: linkPreviews,
         ),
       ),
     ),
@@ -112,6 +115,49 @@ void main() {
     await expectLater(
       find.byType(ChatView),
       matchesGoldenFile('goldens/chat_view_slide_dark.png'),
+    );
+  });
+
+  testWidgets('link previews, light', (tester) async {
+    final day = DateTime(2024, 3, 14, 9, 41);
+    final chat = ChatController(messages: [
+      TextMessage(
+        id: '1',
+        author: ana,
+        createdAt: day,
+        text: 'Schedule: https://harbor.example/ferry',
+      ),
+      TextMessage(
+        id: '2',
+        author: me,
+        createdAt: day.add(const Duration(minutes: 1)),
+        text: 'https://docs.example/guide',
+        status: MessageStatus.read,
+      ),
+    ]);
+    await pumpGolden(
+      tester,
+      Brightness.light,
+      controller: chat,
+      linkPreviews: ChatLinkPreviewOptions(
+        style: const ChatLinkPreviewStyle(
+          layout: ChatLinkPreviewLayout.textOnly,
+          showFavicon: false,
+          hideUrlWhenAlone: true,
+        ),
+        resolver: (url) async => ChatLinkPreview(
+          url: url.toString(),
+          siteName: url.host,
+          title: url.host.startsWith('harbor')
+              ? 'Ferry times and tickets'
+              : 'Getting started guide',
+          description: 'A short description of the page.',
+        ),
+      ),
+    );
+    await expectLater(
+      find.byType(ChatView),
+      matchesGoldenFile('goldens/chat_view_link_previews_light.png'),
     );
   });
 }

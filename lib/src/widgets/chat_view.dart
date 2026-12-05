@@ -12,6 +12,9 @@ import '../controller/chat_controller.dart';
 import '../controller/chat_search_controller.dart';
 import '../emoji/chat_emoji_picker.dart';
 import '../l10n/chat_localizations.dart';
+import '../link_preview/chat_link_preview_options.dart';
+import '../link_preview/link_extractor.dart';
+import '../link_preview/link_preview_cache.dart';
 import '../markdown/chat_link_policy.dart';
 import '../markdown/chat_text.dart';
 import '../markdown/markdown_parser.dart';
@@ -42,6 +45,7 @@ part 'chat_view/content_cards.dart';
 part 'chat_view/conversation_chrome.dart';
 part 'chat_view/conversation_extras.dart';
 part 'chat_view/decorations.dart';
+part 'chat_view/link_previews.dart';
 part 'chat_view/message_menu.dart';
 part 'chat_view/message_row.dart';
 part 'chat_view/power_content.dart';
@@ -101,6 +105,7 @@ class ChatView extends StatefulWidget {
     this.swipeAction = const ChatSwipeAction.reply(),
     this.swipeActions,
     this.slideBubble,
+    this.linkPreviews,
     this.onRetry,
     this.onLinkTap,
     this.linkPolicy = const ChatLinkPolicy(),
@@ -226,6 +231,11 @@ class ChatView extends StatefulWidget {
   /// Turns on the slide bubble design for every message. When `null`, the
   /// default bubbles are used. See [ChatSlideBubbleStyle].
   final ChatSlideBubbleStyle? slideBubble;
+
+  /// Automatic link previews: a resolver, the composer preview, the card
+  /// style and a cache. When `null`, only previews set on messages are
+  /// shown. See [ChatLinkPreviewOptions].
+  final ChatLinkPreviewOptions? linkPreviews;
 
   /// Called when the user taps "retry" on a message with
   /// [MessageStatus.failed]. When `null`, no retry button is shown.
@@ -469,12 +479,98 @@ class _ChatViewState extends State<ChatView> {
       widget.localizations ??
       ChatLocalizations.forLocale(Localizations.maybeLocaleOf(context));
 
+  /// Previews resolved for messages and for the input.
+  late final LinkPreviewCache _linkPreviewCache =
+      LinkPreviewCache(widget.linkPreviews?.cacheSize ?? 200);
+
+  /// Preview shown above the input, or `null`.
+  final ValueNotifier<_ComposerLinkState?> _composerLink = ValueNotifier(null);
+
+  /// The link the user closed in the input; it stays hidden until the link
+  /// changes.
+  Uri? _dismissedComposerLink;
+  Timer? _composerLinkTimer;
+
+  /// Messages already reported to `ChatLinkPreviewOptions.onResolved`.
+  final Set<String> _reportedPreviews = {};
+
+  ChatLinkPreviewStyle get _linkPreviewStyle =>
+      widget.linkPreviews?.style ?? const ChatLinkPreviewStyle();
+
+  /// Whether messages by [message]'s author get automatic previews.
+  bool _resolvesPreviewsOf(ChatMessage message) {
+    final options = widget.linkPreviews;
+    if (options?.resolver == null) return false;
+    return options!.resolveIncoming || _isOutgoing(message);
+  }
+
+  /// Reports an automatic preview once per message.
+  void _reportPreview(ChatMessage message, ChatLinkPreview preview) {
+    final onResolved = widget.linkPreviews?.onResolved;
+    if (onResolved == null || !_reportedPreviews.add(message.id)) return;
+    onResolved(message, preview);
+  }
+
+  void _onComposerLinkChanged() {
+    final options = widget.linkPreviews;
+    final resolver = options?.resolver;
+    final editing = widget.controller.composer.editing.value != null;
+    final link = resolver == null || !options!.showInComposer || editing
+        ? null
+        : firstPreviewableLink(_textController.text, widget.linkPolicy);
+    if (link == null || link == _dismissedComposerLink) {
+      if (link == null) _dismissedComposerLink = null;
+      _composerLinkTimer?.cancel();
+      _composerLink.value = null;
+      return;
+    }
+    if (_composerLink.value?.url == link) return;
+    _composerLinkTimer?.cancel();
+    if (_linkPreviewCache.isResolved(link)) {
+      final preview = _linkPreviewCache.get(link);
+      _composerLink.value =
+          preview == null ? null : _ComposerLinkState(link, preview);
+      return;
+    }
+    _composerLink.value = null;
+    _composerLinkTimer = Timer(options!.composerDebounce, () async {
+      if (!mounted) return;
+      _composerLink.value = _ComposerLinkState(link, null);
+      final preview = await _linkPreviewCache.resolve(link, resolver!);
+      if (!mounted || _composerLink.value?.url != link) return;
+      _composerLink.value =
+          preview == null ? null : _ComposerLinkState(link, preview);
+    });
+  }
+
+  void _dismissComposerLink() {
+    _dismissedComposerLink = _composerLink.value?.url;
+    _composerLinkTimer?.cancel();
+    _composerLink.value = null;
+  }
+
+  /// Whether the user closed the preview of the first link of [text].
+  bool _composerLinkDismissedFor(String text) {
+    final dismissed = _dismissedComposerLink;
+    return dismissed != null &&
+        firstPreviewableLink(text, widget.linkPolicy) == dismissed;
+  }
+
+  /// The preview above the input, if it belongs to the first link of [text].
+  ChatLinkPreview? _composerPreviewFor(String text) {
+    final state = _composerLink.value;
+    if (state == null || state.preview == null) return null;
+    final link = firstPreviewableLink(text, widget.linkPolicy);
+    return link == state.url ? state.preview : null;
+  }
+
   @override
   void initState() {
     super.initState();
     _textController.text = widget.controller.composer.draft.value;
     _textController.addListener(_onComposerTextChanged);
     _textController.addListener(_saveDraft);
+    _textController.addListener(_onComposerLinkChanged);
     _attachController(widget.controller);
     _scrollController.addListener(_onScroll);
     _resetKnownMessages();
@@ -513,6 +609,7 @@ class _ChatViewState extends State<ChatView> {
           ?.removeListener(_onScroll);
       _scrollController.addListener(_onScroll);
     }
+    _linkPreviewCache.maxEntries = widget.linkPreviews?.cacheSize ?? 200;
     if (oldWidget.connectionState != ChatConnectionState.online &&
         widget.connectionState == ChatConnectionState.online) {
       _flushQueued();
@@ -541,7 +638,11 @@ class _ChatViewState extends State<ChatView> {
     _ownScrollController?.dispose();
     _textController
       ..removeListener(_saveDraft)
+      ..removeListener(_onComposerLinkChanged)
       ..dispose();
+    _composerLinkTimer?.cancel();
+    _composerLink.dispose();
+    _linkPreviewCache.dispose();
     _focusNode.dispose();
     _showScrollButton.dispose();
     _unreadCount.dispose();
@@ -1048,8 +1149,17 @@ class _ChatViewState extends State<ChatView> {
 
   bool get _canSendScheduledNow => _sends(ChatSendFeature.sendScheduledNow);
 
-  void _sendText(String text, ChatMessage? replyTo) =>
-      widget.onSend(OutgoingText(text, replyTo: replyTo));
+  void _sendText(String text, ChatMessage? replyTo) {
+    widget.onSend(OutgoingText(
+      text,
+      replyTo: replyTo,
+      linkPreview: _composerPreviewFor(text),
+      linkPreviewDismissed: _composerLinkDismissedFor(text),
+    ));
+    _dismissedComposerLink = null;
+    _composerLinkTimer?.cancel();
+    _composerLink.value = null;
+  }
 
   void _sendSticker(ChatSticker sticker) {
     final composer = widget.controller.composer;
@@ -1228,7 +1338,13 @@ class _ChatViewState extends State<ChatView> {
     final at = await _pickScheduleTime(context);
     if (at == null || !mounted) return;
     final replyTo = widget.controller.composer.replyingTo.value;
-    widget.onSend(OutgoingText(text, replyTo: replyTo, scheduledFor: at));
+    widget.onSend(OutgoingText(
+      text,
+      replyTo: replyTo,
+      scheduledFor: at,
+      linkPreview: _composerPreviewFor(text),
+      linkPreviewDismissed: _composerLinkDismissedFor(text),
+    ));
     widget.controller.composer.cancelReply();
     _textController.clear();
   }
@@ -1638,6 +1754,7 @@ class _ChatViewState extends State<ChatView> {
                               currentUser: widget.currentUser,
                               textSanitizer: widget.textSanitizer,
                             ),
+                            _ComposerLinkPreview(state: this),
                             _AttachmentTray(state: this),
                             input,
                           ],

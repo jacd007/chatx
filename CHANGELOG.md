@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 - Unreleased
+
+Automatic link previews. Without `ChatView.linkPreviews`, previews work as
+before.
+
+### Added
+
+- `ChatView.linkPreviews` with `ChatLinkPreviewOptions`: a `resolver` that
+  returns the preview of the first `http`/`https` link of a message (links in
+  code are skipped), a skeleton while it loads, an in-memory LRU cache that
+  asks each link once (`cacheSize`), `onResolved` to store previews,
+  `resolveIncoming` to skip other users' messages, and a `builder` that
+  replaces the card.
+- Preview above the input while typing a link (`showInComposer`,
+  `composerDebounce`), with a close button. `OutgoingText.linkPreview` and
+  `OutgoingText.linkPreviewDismissed` carry the result to `onSend`.
+- `ChatLinkPreviewStyle`: `large`, `compact`, `auto` and `textOnly` layouts,
+  colors, radius, text styles, favicon, and `hideUrlWhenAlone`.
+- `ChatLinkPreviewFetcher`, an opt-in resolver that downloads pages on the
+  device and reads Open Graph and Twitter tags, with a timeout, a byte limit,
+  a redirect limit, HTML-only responses and private network blocking. Not
+  available on the web. Read its security and privacy notes before using it.
+- `ChatLinkPreview.faviconUri`, `imageWidth`, `imageHeight`, `isVideo` and
+  `copyWith`.
+- `linkPreview` on `ImageMessage` and `VideoMessage`, for their captions.
+- `TextMessage.hideLinkPreview` to show no preview for a message.
+- Example app: a "Link previews" demo.
+
 ## 0.3.0 - Unreleased
 
 New optional bubble design and two-way swipe. Existing bubbles and the

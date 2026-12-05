@@ -92,7 +92,9 @@ follows your app's theme.
 - **Delivery status.** Sending, sent, delivered, read and failed, with retry.
 - **Rich content.** Image grids with a zoomable viewer, files, voice notes
   with waveform and press-and-hold recording, polls, countdown
-  announcements and link previews. Upload progress on images and files.
+  announcements and link previews (set by your backend or resolved
+  automatically, with a preview while typing). Upload progress on images
+  and files.
 - **Surveys and polls.** Quick votes with live results, and multi-question
   surveys (choice, star rating, NPS, free text) answered step by step.
 - **Bots and threads.** Buttons inside messages, quick-reply chips, threads
@@ -1303,8 +1305,12 @@ controller.insert(CountdownMessage(
 
 ### Link previews
 
-chatx makes no network requests, so your backend (or app) provides the
-preview data, for example from Open Graph tags:
+<img src="https://raw.githubusercontent.com/jacd007/chatx/main/doc/screenshots/53_link_previews.png" width="260" alt="Link preview cards in messages and above the input">
+
+A message shows a card for its first `http` or `https` link. The data comes
+from one of two places:
+
+**1. Set on the message**, usually by your backend from Open Graph tags:
 
 ```dart
 TextMessage(
@@ -1315,12 +1321,104 @@ TextMessage(
     title: 'chatx | Flutter package',
     description: 'Zero-dependency chat UI for Flutter.',
     imageUri: 'https://example.com/card.png',
+    imageWidth: 1200, // optional, helps the auto layout
+    imageHeight: 630,
+    faviconUri: 'https://pub.dev/favicon.ico', // optional
   ),
 )
 ```
 
-Tapping the card calls `onLinkTap`, subject to the same `linkPolicy` as
-links in text.
+Image and video captions accept `linkPreview` too.
+
+**2. Resolved by `ChatView`** with `linkPreviews`. When a message has a link
+and no preview, chatx asks your resolver, shows a skeleton meanwhile, and
+the card when the answer arrives. Links inside code are skipped, and each
+link is asked only once:
+
+```dart
+ChatView(
+  linkPreviews: ChatLinkPreviewOptions(
+    resolver: (url) => myBackend.linkPreview(url), // Future<ChatLinkPreview?>
+    onResolved: (message, preview) =>
+        myBackend.savePreview(message.id, preview), // store it once
+    resolveIncoming: true, // also other users' messages (default)
+    cacheSize: 200, // links kept in memory (default)
+  ),
+  // ...
+)
+```
+
+A preview set on the message always wins, and the resolver is never called
+for it.
+
+#### Preview while typing
+
+With a resolver, a link typed in the input shows a preview above it after
+`composerDebounce` (500 ms). The user can close it. `onSend` receives
+`OutgoingText.linkPreview`, and `OutgoingText.linkPreviewDismissed` when the
+user closed it. Store both:
+
+```dart
+onSend: (outgoing) {
+  if (outgoing case OutgoingText(:final text, :final linkPreview, :final linkPreviewDismissed)) {
+    controller.insert(TextMessage(
+      // ...
+      text: text,
+      linkPreview: linkPreview,
+      hideLinkPreview: linkPreviewDismissed, // no card at all
+    ));
+  }
+},
+```
+
+Turn it off with `showInComposer: false`.
+
+#### Card look
+
+```dart
+ChatLinkPreviewOptions(
+  resolver: resolver,
+  style: const ChatLinkPreviewStyle(
+    layout: ChatLinkPreviewLayout.auto, // large for wide images, else compact
+    hideUrlWhenAlone: true, // a message that is only a link shows only the card
+    accentColor: Colors.teal,
+    borderRadius: 16,
+    showFavicon: true,
+  ),
+  // Or draw the whole card yourself. `details` is null above the input.
+  builder: (context, preview, details) => MyCard(preview),
+)
+```
+
+| `layout` | Look |
+| --- | --- |
+| `large` (default) | Wide image under the text, as in earlier versions. |
+| `compact` | Square thumbnail beside the text. |
+| `auto` | `large` when the image is at least 1.3 times wider than tall, `compact` otherwise. |
+| `textOnly` | No image. |
+
+Previews with `isVideo: true` show a play icon on the image. Tapping a card
+calls `onLinkTap`, subject to the same `linkPolicy` as links in text.
+
+#### Built-in fetcher (opt-in)
+
+If you have no backend for previews, `ChatLinkPreviewFetcher` downloads the
+page on the device and reads its Open Graph tags:
+
+```dart
+ChatLinkPreviewOptions(resolver: const ChatLinkPreviewFetcher())
+```
+
+> **Warning:** you take responsibility for this. Every device that shows a
+> link downloads that page, so each site learns the IP address and the time
+> of your users, including for links that other people sent (use
+> `resolveIncoming: false` to limit it). Pages are untrusted: the fetcher
+> stops after `timeout` (5 s), reads at most `maxBytes` (512 KB), follows at
+> most 3 redirects, accepts only HTML over `http` and `https`, and refuses
+> loopback, private and link-local hosts unless `allowPrivateNetworks` is
+> `true`. It does not work on the web (`ChatLinkPreviewFetcher.isSupported`
+> is `false` and it returns `null`). For production apps, prefer a resolver
+> that asks your backend.
 
 ### Spoilers
 
@@ -2679,7 +2777,8 @@ Message text usually comes from other people, so chatx treats it as untrusted:
 - `onCopyText` lets you handle every copy action, `inputMaxLength` caps the
   composer, and `ChatText.clearCache()` drops cached message text.
 - chatx stores nothing and makes no network requests, except loading avatar
-  images from `ChatUser.avatarUrl`.
+  and message images, and fetching pages when you opt in to
+  `ChatLinkPreviewFetcher` (see [Link previews](#link-previews)).
 
 See [SECURITY.md](SECURITY.md) to report a vulnerability.
 

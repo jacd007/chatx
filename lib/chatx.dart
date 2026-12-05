@@ -56,6 +56,8 @@ export 'src/controller/chat_controller.dart';
 export 'src/controller/chat_search_controller.dart';
 export 'src/emoji/chat_emoji_picker.dart';
 export 'src/l10n/chat_localizations.dart';
+export 'src/link_preview/chat_link_preview_fetcher.dart';
+export 'src/link_preview/chat_link_preview_options.dart';
 export 'src/markdown/chat_link_policy.dart';
 export 'src/markdown/chat_text.dart';
 export 'src/models/chat_message.dart';

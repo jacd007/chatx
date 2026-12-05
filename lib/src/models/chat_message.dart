@@ -314,6 +314,7 @@ final class TextMessage extends ChatMessage {
     this.isStreaming = false,
     this.editedAt,
     this.linkPreview,
+    this.hideLinkPreview = false,
     this.buttons = const [],
     this.quickReplies = const [],
     this.feedback,
@@ -336,6 +337,11 @@ final class TextMessage extends ChatMessage {
 
   /// Card shown under the text with a preview of a link.
   final ChatLinkPreview? linkPreview;
+
+  /// Whether to show no link preview at all, not even one resolved by
+  /// `ChatLinkPreviewOptions.resolver`. Set it when the sender closed the
+  /// preview: see `OutgoingText.linkPreviewDismissed`.
+  final bool hideLinkPreview;
 
   /// Buttons shown inside the bubble, under the text.
   final List<ChatMessageButton> buttons;
@@ -378,6 +384,7 @@ final class TextMessage extends ChatMessage {
     bool? isStreaming,
     DateTime? editedAt,
     ChatLinkPreview? linkPreview,
+    bool? hideLinkPreview,
     List<ChatMessageButton>? buttons,
     List<ChatQuickReply>? quickReplies,
     ChatFeedback? feedback,
@@ -410,6 +417,7 @@ final class TextMessage extends ChatMessage {
       isStreaming: isStreaming ?? this.isStreaming,
       editedAt: clearEditedAt ? null : editedAt ?? this.editedAt,
       linkPreview: clearLinkPreview ? null : linkPreview ?? this.linkPreview,
+      hideLinkPreview: hideLinkPreview ?? this.hideLinkPreview,
       buttons: buttons ?? this.buttons,
       quickReplies: quickReplies ?? this.quickReplies,
       feedback: clearFeedback ? null : feedback ?? this.feedback,
@@ -433,6 +441,7 @@ final class TextMessage extends ChatMessage {
           other.isStreaming == isStreaming &&
           other.editedAt == editedAt &&
           other.linkPreview == linkPreview &&
+          other.hideLinkPreview == hideLinkPreview &&
           listEquals(other.buttons, buttons) &&
           listEquals(other.quickReplies, quickReplies) &&
           other.feedback == feedback &&
@@ -449,6 +458,7 @@ final class TextMessage extends ChatMessage {
         isStreaming,
         editedAt,
         linkPreview,
+        hideLinkPreview,
         Object.hashAll(buttons),
         Object.hashAll(quickReplies),
         feedback,
@@ -649,6 +659,7 @@ final class ImageMessage extends ChatMessage {
     this.caption,
     this.uploadProgress,
     this.isSpoiler = false,
+    this.linkPreview,
   }) : assert(images.length > 0, 'An ImageMessage needs at least one image');
 
   /// The images. The grid shows up to four and a "+N" counter for the rest.
@@ -663,6 +674,10 @@ final class ImageMessage extends ChatMessage {
   /// Whether the images stay blurred until the user taps them.
   final bool isSpoiler;
 
+  /// Card for the first link of [caption]. When `null`, `ChatView` can
+  /// resolve one with `ChatLinkPreviewOptions.resolver`.
+  final ChatLinkPreview? linkPreview;
+
   /// Returns a copy of this message with the given fields replaced.
   ImageMessage copyWith({
     String? id,
@@ -673,7 +688,9 @@ final class ImageMessage extends ChatMessage {
     String? caption,
     double? uploadProgress,
     bool? isSpoiler,
+    ChatLinkPreview? linkPreview,
     bool clearUploadProgress = false,
+    bool clearLinkPreview = false,
   }) {
     final m = meta ?? this.meta;
     return ImageMessage(
@@ -695,6 +712,7 @@ final class ImageMessage extends ChatMessage {
       uploadProgress:
           clearUploadProgress ? null : uploadProgress ?? this.uploadProgress,
       isSpoiler: isSpoiler ?? this.isSpoiler,
+      linkPreview: clearLinkPreview ? null : linkPreview ?? this.linkPreview,
     );
   }
 
@@ -709,7 +727,8 @@ final class ImageMessage extends ChatMessage {
           listEquals(other.images, images) &&
           other.caption == caption &&
           other.uploadProgress == uploadProgress &&
-          other.isSpoiler == isSpoiler;
+          other.isSpoiler == isSpoiler &&
+          other.linkPreview == linkPreview;
 
   @override
   int get hashCode => Object.hashAll([
@@ -718,6 +737,7 @@ final class ImageMessage extends ChatMessage {
         caption,
         uploadProgress,
         isSpoiler,
+        linkPreview,
       ]);
 
   @override
@@ -965,6 +985,7 @@ final class VideoMessage extends ChatMessage {
     this.height,
     this.caption,
     this.uploadProgress,
+    this.linkPreview,
   });
 
   /// Where the video lives. Passed back to your tap handler.
@@ -988,6 +1009,10 @@ final class VideoMessage extends ChatMessage {
   /// Upload progress from 0 to 1, or `null` when there is no upload.
   final double? uploadProgress;
 
+  /// Card for the first link of [caption]. When `null`, `ChatView` can
+  /// resolve one with `ChatLinkPreviewOptions.resolver`.
+  final ChatLinkPreview? linkPreview;
+
   /// Returns a copy of this message with the given fields replaced.
   VideoMessage copyWith({
     String? id,
@@ -1001,7 +1026,9 @@ final class VideoMessage extends ChatMessage {
     double? height,
     String? caption,
     double? uploadProgress,
+    ChatLinkPreview? linkPreview,
     bool clearUploadProgress = false,
+    bool clearLinkPreview = false,
   }) {
     final m = meta ?? this.meta;
     return VideoMessage(
@@ -1026,6 +1053,7 @@ final class VideoMessage extends ChatMessage {
       caption: caption ?? this.caption,
       uploadProgress:
           clearUploadProgress ? null : uploadProgress ?? this.uploadProgress,
+      linkPreview: clearLinkPreview ? null : linkPreview ?? this.linkPreview,
     );
   }
 
@@ -1043,7 +1071,8 @@ final class VideoMessage extends ChatMessage {
           other.width == width &&
           other.height == height &&
           other.caption == caption &&
-          other.uploadProgress == uploadProgress;
+          other.uploadProgress == uploadProgress &&
+          other.linkPreview == linkPreview;
 
   @override
   int get hashCode => Object.hashAll([
@@ -1055,6 +1084,7 @@ final class VideoMessage extends ChatMessage {
         height,
         caption,
         uploadProgress,
+        linkPreview,
       ]);
 
   @override
