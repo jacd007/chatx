@@ -1406,7 +1406,7 @@ If you have no backend for previews, `ChatLinkPreviewFetcher` downloads the
 page on the device and reads its Open Graph tags:
 
 ```dart
-ChatLinkPreviewOptions(resolver: const ChatLinkPreviewFetcher())
+ChatLinkPreviewOptions(resolver: const ChatLinkPreviewFetcher().call)
 ```
 
 > **Warning:** you take responsibility for this. Every device that shows a
