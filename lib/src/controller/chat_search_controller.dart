@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../models/chat_message.dart';
 import 'chat_controller.dart';
 
 /// Searches a conversation and moves between the results.
@@ -21,7 +22,7 @@ class ChatSearchController extends ChangeNotifier {
   ChatSearchController({required this.chatController}) {
     chatController
       ..addListener(_onMessagesChanged)
-      ..contentChanges.addListener(_onMessagesChanged);
+      ..contentChanges.addListener(_onContentChanged);
   }
 
   /// The conversation being searched.
@@ -85,8 +86,17 @@ class ChatSearchController extends ChangeNotifier {
     if (id != null) chatController.scrollToMessage(id);
   }
 
-  // Keeps results in sync with new, edited, streamed or deleted messages, staying on
-  // the same message when it still matches.
+  // Streaming messages are not searched, so their tokens cannot change the
+  // results: skip searching the whole conversation for each one.
+  void _onContentChanged() {
+    final id = chatController.lastContentChangeId;
+    final message = id == null ? null : chatController.messageById(id);
+    if (message is TextMessage && message.isStreaming) return;
+    _onMessagesChanged();
+  }
+
+  // Keeps results in sync with new, edited, completed or deleted messages,
+  // staying on the same message when it still matches.
   void _onMessagesChanged() {
     if (!isActive) return;
     final current = currentId;
@@ -103,7 +113,7 @@ class ChatSearchController extends ChangeNotifier {
   void dispose() {
     chatController
       ..removeListener(_onMessagesChanged)
-      ..contentChanges.removeListener(_onMessagesChanged);
+      ..contentChanges.removeListener(_onContentChanged);
     super.dispose();
   }
 }

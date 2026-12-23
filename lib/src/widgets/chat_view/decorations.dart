@@ -289,7 +289,7 @@ class _EntranceState extends State<_Entrance>
 }
 
 class _StreamingCaret extends StatefulWidget {
-  const _StreamingCaret({required this.color});
+  const _StreamingCaret({super.key, required this.color});
 
   final Color color;
 

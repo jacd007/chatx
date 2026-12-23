@@ -1054,6 +1054,15 @@ class _Bubble extends StatelessWidget {
         ),
       );
     }
+    final caret = message.isStreaming
+        ? WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: _StreamingCaret(
+              key: const Key('chatx_streaming_caret'),
+              color: textColor,
+            ),
+          )
+        : null;
     if (view.ai.onTranslate != null) {
       return ValueListenableBuilder<Map<String, _Translation>>(
         valueListenable: state._translations,
@@ -1070,6 +1079,8 @@ class _Bubble extends StatelessWidget {
                 showTranslated ? translated : message.text,
                 textStyle,
                 theme,
+                streaming: !showTranslated && message.isStreaming,
+                trailing: showTranslated ? null : caret,
               ),
               if (translation != null)
                 _TranslationBar(
@@ -1093,12 +1104,7 @@ class _Bubble extends StatelessWidget {
       textStyle,
       theme,
       streaming: message.isStreaming,
-      trailing: message.isStreaming
-          ? WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: _StreamingCaret(color: textColor),
-            )
-          : null,
+      trailing: caret,
     );
   }
 

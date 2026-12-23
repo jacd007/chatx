@@ -644,6 +644,7 @@ class _ChatViewState extends State<ChatView> {
     }
     // Rebuilding the entries walks every message: only do it when a setting
     // they depend on changed, not on every rebuild of the parent.
+    if (oldWidget.currentUser.id != widget.currentUser.id) _onNewestChanged();
     if (oldWidget.controller != widget.controller ||
         _entrySettingsChanged(oldWidget)) {
       _builtRevision = -1;
@@ -683,6 +684,7 @@ class _ChatViewState extends State<ChatView> {
     _translations.dispose();
     _versionIndex.dispose();
     _pendingMentions.dispose();
+    _streamingId.dispose();
     _slowTimer?.cancel();
     super.dispose();
   }
@@ -702,15 +704,81 @@ class _ChatViewState extends State<ChatView> {
     onSendQueued(queued);
   }
 
+  // The ID of the newest message while another user streams it, for the
+  // stop button. Follows that message without rebuilding for each token.
+  final ValueNotifier<String?> _streamingId = ValueNotifier(null);
+  ValueListenable<ChatMessage>? _newestWatch;
+
+  void _watchNewest() {
+    final messages = widget.controller.messages;
+    final newest = messages.isEmpty ? null : messages.last;
+    final watched = _newestWatch;
+    if (watched == null || newest == null || watched.value.id != newest.id) {
+      watched?.removeListener(_onNewestChanged);
+      final watch = newest == null ? null : widget.controller.watch(newest.id);
+      watch?.addListener(_onNewestChanged);
+      _newestWatch = watch;
+    }
+    _onNewestChanged();
+  }
+
+  void _unwatchNewest() {
+    _newestWatch?.removeListener(_onNewestChanged);
+    _newestWatch = null;
+  }
+
+  void _onNewestChanged() {
+    final latest = _newestWatch?.value;
+    _streamingId.value =
+        latest is TextMessage && latest.isStreaming && !_isOutgoing(latest)
+            ? latest.id
+            : null;
+  }
+
+  // Messages from other users being streamed, to announce once when each
+  // one ends. Never announced per token.
+  final Set<String> _streamingFromOthers = {};
+
+  void _onContentChanged() {
+    final id = widget.controller.lastContentChangeId;
+    if (id == null) {
+      // Several messages changed at once: check the ones being streamed.
+      for (final streamingId in _streamingFromOthers.toList()) {
+        final message = widget.controller.messageById(streamingId);
+        if (message != null) _trackStream(message);
+      }
+      return;
+    }
+    final message = widget.controller.messageById(id);
+    if (message != null) _trackStream(message);
+  }
+
+  void _trackStream(ChatMessage message) {
+    if (message is! TextMessage || _isOutgoing(message)) return;
+    if (message.isStreaming) {
+      _streamingFromOthers.add(message.id);
+    } else if (_streamingFromOthers.remove(message.id) && mounted) {
+      final l10n = _l10n;
+      // sendAnnouncement needs Flutter 3.35; chatx still supports 3.27.
+      // ignore: deprecated_member_use
+      SemanticsService.announce(
+        l10n.answerComplete(message.author.displayName ?? l10n.someone),
+        Directionality.of(context),
+      );
+    }
+  }
+
   void _attachController(ChatController controller) {
     _conversationRevision = controller.conversationRevision;
     controller
       ..addListener(_onMessagesChanged)
+      ..contentChanges.addListener(_onContentChanged)
       ..selectedIds.addListener(_onSelectionChanged);
     controller.composer
       ..editing.addListener(_onEditingChanged)
       ..replyingTo.addListener(_onReplyingChanged)
       ..draft.addListener(_onDraftChanged);
+    _watchNewest();
     _scrollRequests = controller.scrollRequests.listen(
       (request) => _scrollToMessage(
         request.messageId,
@@ -720,13 +788,16 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _detachController(ChatController controller) {
+    _streamingFromOthers.clear();
     controller
       ..removeListener(_onMessagesChanged)
+      ..contentChanges.removeListener(_onContentChanged)
       ..selectedIds.removeListener(_onSelectionChanged);
     controller.composer
       ..editing.removeListener(_onEditingChanged)
       ..replyingTo.removeListener(_onReplyingChanged)
       ..draft.removeListener(_onDraftChanged);
+    _unwatchNewest();
     _scrollRequests?.cancel();
     _scrollRequests = null;
   }
@@ -836,7 +907,9 @@ class _ChatViewState extends State<ChatView> {
     }
 
     _knownIds.addAll(arrived.map((m) => m.id));
+    arrived.forEach(_trackStream);
     _newestId = messages.isEmpty ? null : messages.last.id;
+    _watchNewest();
     setState(_rebuildEntries);
     _scheduleLoadMoreCheck();
   }
@@ -1655,16 +1728,13 @@ class _ChatViewState extends State<ChatView> {
     final l10n = _l10n;
     final editing = _editingMessage != null;
 
-    final messages = widget.controller.messages;
-    final newest = messages.isEmpty ? null : messages.last;
     final slowLeft = _slowRemaining;
     final slowed = slowLeft != null;
 
-    Widget buildInput(ChatMessage? latest) {
-      final generating = latest is TextMessage &&
-          latest.isStreaming &&
-          !_isOutgoing(latest) &&
-          widget.ai.onStopGenerating != null;
+    // [streaming] is the newest message while another user streams it.
+    Widget buildInput(TextMessage? streaming) {
+      final generating =
+          streaming != null && widget.ai.onStopGenerating != null;
       final hasAttachments =
           _canAttach && widget.controller.composer.attachments.value.isNotEmpty;
       return widget.builders.inputBuilder
@@ -1701,8 +1771,9 @@ class _ChatViewState extends State<ChatView> {
             onRecordStart: editing ? null : widget.media.onVoiceRecordStart,
             onRecordEnd: widget.media.onVoiceRecordEnd,
             showEmojiButton: widget.enableEmojiPicker,
-            onStop:
-                generating ? () => widget.ai.onStopGenerating!(latest) : null,
+            onStop: generating
+                ? () => widget.ai.onStopGenerating!(streaming)
+                : null,
             onSchedule: _canSchedule && !editing ? _schedule : null,
             stickerPacks: widget.stickerPacks,
             onSticker: _canSendStickers ? _sendSticker : null,
@@ -1734,14 +1805,18 @@ class _ChatViewState extends State<ChatView> {
     } else {
       // Rebuilt when attachments change, to switch the send button and
       // the placeholder.
+      // Rebuilt when the stop button appears or goes away, not for every
+      // streamed token.
       input = ValueListenableBuilder<List<ChatAttachment>>(
         valueListenable: widget.controller.composer.attachments,
-        builder: (context, _, __) => newest == null
-            ? buildInput(null)
-            : ValueListenableBuilder<ChatMessage>(
-                valueListenable: widget.controller.watch(newest.id),
-                builder: (context, latest, _) => buildInput(latest),
-              ),
+        builder: (context, _, __) => ValueListenableBuilder<String?>(
+          valueListenable: _streamingId,
+          builder: (context, id, _) {
+            final streaming =
+                id == null ? null : widget.controller.messageById(id);
+            return buildInput(streaming is TextMessage ? streaming : null);
+          },
+        ),
       );
     }
     final selecting = widget.controller.isSelecting;

@@ -637,6 +637,11 @@ await for (final token in llm.stream(prompt)) {
 Markdown is re-parsed safely on every chunk, so an unfinished code block
 renders correctly while it streams.
 
+While the answer streams, only its bubble rebuilds: the input, the list and
+search are left alone. Search skips the message until it is complete. When
+the answer ends, screen readers hear "Assistant finished answering" once
+(`ChatLocalizations.answerComplete`), never one announcement per token.
+
 ### AI answer controls
 
 Mark the assistant with `isBot: true`. Its answers then get a row of
@@ -1611,7 +1616,8 @@ Scaffold(
 
 Matches are highlighted in every message, the bar shows "2/7", and the
 arrows jump between results. Search looks at text, captions, file names,
-polls and countdowns, ignoring case and markdown.
+polls and countdowns, ignoring case and markdown. A message that is still
+streaming is searched once `completeStream` ends it.
 
 ### Selection
 
@@ -2814,7 +2820,8 @@ chatx is built for long conversations and fast streams:
 
 - **One bubble per update.** `update`, `updateStatus` and `appendText`
   rebuild only the affected bubble through `ChatController.watch`, not the
-  list.
+  list. Streamed tokens do not rebuild the input either, and an open search
+  does not run again for each token.
 - **Anchored list.** New messages and loaded history do not move the message
   the user is reading.
 - **Cheap appends.** Adding a message costs the same with 100 or 10,000
@@ -2872,6 +2879,7 @@ Use `ChatText` to render the same markdown anywhere in your app.
 
 - Bubbles announce the author and time, and status icons have labels.
 - The typing indicator is a live region.
+- When another user's streamed answer ends, screen readers announce it once.
 - Interactive elements are at least 48×48 dp, including the reaction pill and
   RSVP, contact and bot buttons. The reaction pill reads out every reaction.
 - Automated tests check touch targets, labels and text contrast (WCAG AA) at
@@ -2890,6 +2898,7 @@ Use `ChatText` to render the same markdown anywhere in your app.
   `chatx_load_more_retry`, `chatx_image_<id>_<index>`, `chatx_viewer_close`,
   `chatx_voice_play_<id>`, `chatx_record_button`, `chatx_poll_<id>_<option>`,
   `chatx_link_preview`, `chatx_spoiler_<id>`, `chatx_mention_<userId>`,
+  `chatx_streaming_caret`,
   `chatx_pinned_banner`, `chatx_selection_bar`, `chatx_selection_close`,
   `chatx_selection_action_<index>`, `chatx_search_field`,
   `chatx_search_older`, `chatx_search_newer`, `chatx_floating_date`,

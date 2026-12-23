@@ -27,6 +27,8 @@ All notable changes to this project are documented here. The format follows
   tokens that arrive after `completeStream` no longer change the answer.
   Its new `version` argument also drops tokens of an earlier answer after
   `startRegeneration`.
+- `ChatController.search`, and so `ChatSearchController`, skips messages
+  that are still streaming. They are found once `completeStream` ends them.
 
 ### Added
 
@@ -57,6 +59,12 @@ All notable changes to this project are documented here. The format follows
 - `ChatView.confirmDelete` (`ChatDeleteConfirmation`): asked before
   `onDeleteMessage` and `onDeleteForEveryone` run. chatx shows no dialog
   of its own. The README shows a confirmation and an undo recipe.
+- Screen readers announce once when another user's streamed answer ends.
+  The text is the new `ChatLocalizations.answerComplete`, translated in the
+  five bundled languages.
+- `ChatController.lastContentChangeId`: the message behind the latest
+  `contentChanges` notification.
+- Key `chatx_streaming_caret` on the caret of a streaming answer.
 
 ### Fixed
 
@@ -90,6 +98,11 @@ All notable changes to this project are documented here. The format follows
   `64:ff9b:1::/48`, 6to4 `2002::/16`, Teredo `2001::/32`, site-local
   `fec0::/10`, `192.0.0.0/24`, the benchmarking range `198.18.0.0/15` and
   the documentation ranges.
+- Streamed tokens no longer rebuild the input bar. It now rebuilds only when
+  the stop button appears or goes away.
+- An open search no longer searches the whole conversation for every
+  streamed token.
+- The streaming caret is shown when `ChatAiOptions.onTranslate` is set.
 
 ## 0.3.2 - 2026-12-05
 

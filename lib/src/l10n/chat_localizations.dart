@@ -245,6 +245,7 @@ class ChatLocalizations {
     this.thoughtFor = _thoughtForEn,
     this.checklistProgress = _checklistProgressEn,
     this.unreadMentions = _unreadMentionsEn,
+    this.answerComplete = _answerCompleteEn,
   });
 
   /// Placeholder of the message input.
@@ -812,6 +813,10 @@ class ChatLocalizations {
   /// Accessibility label of the button that jumps to unread mentions.
   final ChatCountLabel unreadMentions;
 
+  /// Read by screen readers when a streamed answer from another user ends.
+  /// Receives the author's name.
+  final ChatNameLabel answerComplete;
+
   /// English strings.
   static const ChatLocalizations en = ChatLocalizations();
 
@@ -1005,6 +1010,7 @@ class ChatLocalizations {
     thoughtFor: _thoughtForEs,
     checklistProgress: _checklistProgressEs,
     unreadMentions: _unreadMentionsEs,
+    answerComplete: _answerCompleteEs,
   );
 
   /// Portuguese strings.
@@ -1197,6 +1203,7 @@ class ChatLocalizations {
     thoughtFor: _thoughtForPt,
     checklistProgress: _checklistProgressPt,
     unreadMentions: _unreadMentionsPt,
+    answerComplete: _answerCompletePt,
   );
 
   /// French strings.
@@ -1389,6 +1396,7 @@ class ChatLocalizations {
     thoughtFor: _thoughtForFr,
     checklistProgress: _checklistProgressFr,
     unreadMentions: _unreadMentionsFr,
+    answerComplete: _answerCompleteFr,
   );
 
   /// German strings.
@@ -1581,6 +1589,7 @@ class ChatLocalizations {
     thoughtFor: _thoughtForDe,
     checklistProgress: _checklistProgressDe,
     unreadMentions: _unreadMentionsDe,
+    answerComplete: _answerCompleteDe,
   );
 
   /// Built-in strings by language code.
@@ -1861,6 +1870,13 @@ class ChatLocalizations {
 
   static String _unreadMentionsDe(int count) =>
       count == 1 ? '1 ungelesene Erwähnung' : '$count ungelesene Erwähnungen';
+
+  static String _answerCompleteEn(String name) => '$name finished answering';
+  static String _answerCompleteEs(String name) => '$name terminó de responder';
+  static String _answerCompletePt(String name) => '$name terminou de responder';
+  static String _answerCompleteFr(String name) => '$name a fini de répondre';
+  static String _answerCompleteDe(String name) =>
+      '$name hat fertig geantwortet';
 
   /// Returns the built-in strings for [locale], or [en] if the language is
   /// not bundled.
@@ -2182,6 +2198,7 @@ class ChatLocalizations {
     ChatCountLabel? thoughtFor,
     ChatStepLabel? checklistProgress,
     ChatCountLabel? unreadMentions,
+    ChatNameLabel? answerComplete,
   }) {
     return ChatLocalizations(
       inputHint: inputHint ?? this.inputHint,
@@ -2372,6 +2389,7 @@ class ChatLocalizations {
       thoughtFor: thoughtFor ?? this.thoughtFor,
       checklistProgress: checklistProgress ?? this.checklistProgress,
       unreadMentions: unreadMentions ?? this.unreadMentions,
+      answerComplete: answerComplete ?? this.answerComplete,
     );
   }
 }
