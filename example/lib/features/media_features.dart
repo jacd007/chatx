@@ -260,7 +260,8 @@ final mediaFeatures = FeatureGroup('Media', [
           createdAt: ago(4),
           // The `і` of the target is Cyrillic.
           text: 'Or use our backup site '
-              '[mybank.example](https://mybank.examp\u0456e).',
+              '[mybank.example](https://mybank.examp\u0456e) or '
+              'https://mybank.examp\u0456e/help.',
         ),
         text('s2',
             'Looks fake. The real site is [mybank.example](https://mybank.example).',

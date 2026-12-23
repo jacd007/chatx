@@ -71,6 +71,11 @@ class ChatLinkPolicy {
   /// or the label starts with a scheme. An email-like label such as
   /// `ana@x.com` on an `https` target is compared by its host only: it is
   /// deceptive on `https://evil.com` but not on `https://x.com`.
+  ///
+  /// A label that shows its own address is still deceptive when a part of
+  /// that host mixes Latin letters with letters of another script, as
+  /// `mіbanco.com` with a Cyrillic `і` does. Hosts written in one script,
+  /// such as `münchen.de` or `яндекс.рф`, are not.
   bool isDeceptive(String label, Uri target) {
     final scheme = target.scheme.toLowerCase();
     if (scheme != 'http' && scheme != 'https') return false;
@@ -95,7 +100,36 @@ class ChatLinkPolicy {
         (hasScheme || shown.userInfo.contains('.'))) {
       return true;
     }
-    return _normalizeHost(shown.host) != _normalizeHost(target.host);
+    return _normalizeHost(shown.host) != _normalizeHost(target.host) ||
+        _mixesScripts(target.host);
+  }
+
+  // Whether a label of [host] has Latin letters and letters of another
+  // script, the usual shape of a look-alike domain.
+  static bool _mixesScripts(String host) {
+    var decoded = host;
+    if (host.contains('%')) {
+      try {
+        decoded = Uri.decodeComponent(host);
+      } on ArgumentError {
+        return false;
+      }
+    }
+    for (final label in decoded.toLowerCase().split('.')) {
+      var latin = false;
+      var other = false;
+      for (final rune in label.runes) {
+        if (rune >= 0x61 && rune <= 0x7A ||
+            rune >= 0xC0 && rune <= 0x24F ||
+            rune >= 0x1E00 && rune <= 0x1EFF) {
+          latin = true;
+        } else if (rune > 0x7F) {
+          other = true;
+        }
+        if (latin && other) return true;
+      }
+    }
+    return false;
   }
 
   static final RegExp _schemePrefix = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://');

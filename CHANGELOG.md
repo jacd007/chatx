@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- A link preview no longer stays a loading placeholder when other links
+  push it out of a small `ChatLinkPreviewOptions.cacheSize` and the screen
+  rebuilds. Each message keeps the preview it already got, and the link is
+  not asked for again while the message is shown.
+- `ChatController.watch` called after `dispose` no longer keeps the
+  listenable it returns, which nothing would free.
+- A link written as plain text on a look-alike host, such as
+  `https://mіbanco.com` with a Cyrillic `і`, shows its punycode host after
+  it. `ChatLinkPolicy.isDeceptive` now flags a host that mixes Latin
+  letters with another script even when the label shows that same host.
+  Hosts in one script, such as `münchen.de`, are not flagged.
+
 ## 0.4.0 - 2026-12-23
 
 Robustness, server sync, streaming and accessibility. Some defaults

@@ -316,6 +316,28 @@ void main() {
       });
     }
 
+    testWidgets('a bare look-alike link shows its ASCII host', (tester) async {
+      final opened =
+          await pumpText(tester, 'Go to https://m\u0456banco.com/login');
+      expect(
+        shownText(tester),
+        'Go to https://m\u0456banco.com/login (xn--mbanco-pvf.com)',
+      );
+      await tapText(tester, 'login');
+      expect(opened.single.path, '/login');
+    });
+
+    for (final text in [
+      'https://m\u00fcnchen.de',
+      'https://\u044f\u043d\u0434\u0435\u043a\u0441.\u0440\u0444',
+      'https://dart.dev',
+    ]) {
+      testWidgets('one-script host $text gets no reveal', (tester) async {
+        await pumpText(tester, text);
+        expect(shownText(tester), isNot(contains('(')));
+      });
+    }
+
     testWidgets('revealDeceptiveTargets: false keeps the old behavior',
         (tester) async {
       final opened = await pumpText(
@@ -332,6 +354,17 @@ void main() {
   group('ChatLinkPolicy.isDeceptive', () {
     const policy = ChatLinkPolicy();
     final evil = Uri.parse('https://evil.com/path');
+
+    test('mixed-script hosts are deceptive even on themselves', () {
+      final lookAlike = Uri.parse('https://m\u0456banco.com/login');
+      expect(
+        policy.isDeceptive('https://m\u0456banco.com/login', lookAlike),
+        isTrue,
+      );
+      expect(policy.isDeceptive('Mi banco', lookAlike), isFalse);
+      final german = Uri.parse('https://m\u00fcnchen.de');
+      expect(policy.isDeceptive('m\u00fcnchen.de', german), isFalse);
+    });
 
     test('labels that name another host', () {
       expect(policy.isDeceptive('https://bank.com', evil), isTrue);
