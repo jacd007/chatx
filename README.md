@@ -2339,6 +2339,7 @@ Other `ChatView` options, with their defaults:
 | `showUserNames` | `true` | Author name above incoming groups. |
 | `showDateSeparators` | `true` | Day labels between messages. |
 | `enableMarkdown` | `true` | Markdown in text messages. |
+| `maxMarkdownLength` | 100000 | Longer texts are shown as plain text. |
 | `enableJumboEmoji` | `true` | Messages with one to three emoji are shown large, without a bubble. |
 | `groupingInterval` | 5 minutes | Messages by the same author closer than this are grouped. |
 | `inputEnabled` | `true` | Whether the user can type. |
@@ -2676,8 +2677,15 @@ chatx is built for long conversations and fast streams:
   (`ResizeImage`), not at full resolution.
 - **Markdown cache.** Parsed messages are cached, so scrolling back does not
   parse again. The cache is shared by every chat and holds up to 512
-  message texts. Call `ChatText.clearCache()` when the user logs out to drop
-  them from memory.
+  message texts. Partial texts of a streaming answer are not cached. Call
+  `ChatText.clearCache()` when the user logs out to drop them from memory.
+- **Safe markdown.** Parsing takes time in proportion to the length of the
+  text, also for text written to be slow. Quotes, styles and links nest up
+  to 32 levels; deeper markers are shown as text. Texts longer than
+  `maxMarkdownLength` (100000 characters by default) are shown as plain
+  text.
+- **Streaming code.** While an answer streams, code blocks that are already
+  complete are not colored again for each token.
 
 Tips for your app:
 

@@ -120,6 +120,7 @@ class ChatView extends StatefulWidget {
     this.showUserNames = true,
     this.showDateSeparators = true,
     this.enableMarkdown = true,
+    this.maxMarkdownLength = 100000,
     this.textSanitizer,
     this.enableJumboEmoji = true,
     this.groupingInterval = const Duration(minutes: 5),
@@ -291,6 +292,11 @@ class ChatView extends StatefulWidget {
 
   /// Whether to render markdown in [TextMessage]s. Links are always detected.
   final bool enableMarkdown;
+
+  /// Longest text, in UTF-16 code units, whose markdown is rendered. Longer
+  /// texts are shown as plain text, so a huge message stays cheap to lay
+  /// out. The default, 100000, fits the longest AI answers.
+  final int maxMarkdownLength;
 
   /// Transforms the text of messages and captions before it is shown, for
   /// example `textSanitizer: ChatTextSanitizer.strip` to remove bidi

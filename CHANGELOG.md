@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- A single message can no longer freeze the conversation. The markdown
+  parser runs in linear time on any input: a 100,000-character line of
+  unclosed `**`, `_`, `||`, `[a](` or `#` markers took several seconds or
+  more, and 20,000 nested `>` quotes could overflow the stack. Quotes,
+  styles and links nest up to 32 levels; deeper markers are shown as text.
+  Valid markdown renders as before.
+- Streaming answers no longer fill the shared markdown cache with partial
+  texts, which pushed real messages out of it.
+- Code blocks that are already complete are not highlighted again for each
+  streamed token.
+
+### Added
+
+- `ChatView.maxMarkdownLength` and `ChatText.maxMarkdownLength` (default
+  100000): longer texts are shown as plain text.
+- `ChatText.isStreaming`: partial texts are not kept in the parse cache.
+  `ChatView` sets it for streaming messages.
+
 ## 0.3.2 - 2026-12-05
 
 Documentation only. No API or behavior changes.

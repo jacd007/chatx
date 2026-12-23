@@ -1092,6 +1092,7 @@ class _Bubble extends StatelessWidget {
       message.text,
       textStyle,
       theme,
+      streaming: message.isStreaming,
       trailing: message.isStreaming
           ? WidgetSpan(
               alignment: PlaceholderAlignment.middle,
@@ -1107,6 +1108,7 @@ class _Bubble extends StatelessWidget {
     TextStyle textStyle,
     ChatThemeData theme, {
     InlineSpan? trailing,
+    bool streaming = false,
   }) {
     final shown = view.textSanitizer?.call(text) ?? text;
     final filtered = view.moderation.wordFilter?.apply(shown) ?? shown;
@@ -1119,6 +1121,8 @@ class _Bubble extends StatelessWidget {
           onLinkTap: view.onLinkTap,
           linkPolicy: view.linkPolicy,
           enableMarkdown: view.enableMarkdown,
+          maxMarkdownLength: view.maxMarkdownLength,
+          isStreaming: streaming,
           trailing: trailing,
           // Mentions of the current user are highlighted even when the
           // user is not in the list of people others can mention.
