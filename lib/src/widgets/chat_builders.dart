@@ -242,6 +242,15 @@ class ChatSwipeActions {
 /// Called when the user picks or taps a reaction.
 typedef ChatReactionCallback = void Function(ChatMessage message, String emoji);
 
+/// Asks whether to delete [message], before `ChatView.onDeleteMessage` or,
+/// when [forEveryone] is `true`, `ChatModerationOptions.onDeleteForEveryone`
+/// runs. Return `true` to delete.
+typedef ChatDeleteConfirmation = Future<bool> Function(
+  BuildContext context,
+  ChatMessage message, {
+  required bool forEveryone,
+});
+
 /// Wraps or replaces the default bubble of a message.
 ///
 /// [defaultBubble] is the bubble chatx would render. Return it wrapped to

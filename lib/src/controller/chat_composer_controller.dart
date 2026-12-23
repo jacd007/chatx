@@ -51,6 +51,18 @@ class ChatComposerController {
     _replyingTo.value = message;
   }
 
+  /// Puts [outgoing] back in the input: its text and the message it
+  /// replied to. Cancels any edit in progress.
+  ///
+  /// Call it when sending fails, so the user does not lose what they
+  /// wrote.
+  void restoreDraft(OutgoingText outgoing) {
+    if (_disposed) return;
+    _editing.value = null;
+    _replyingTo.value = outgoing.replyTo;
+    _draft.value = outgoing.text;
+  }
+
   /// Stops replying without sending.
   void cancelReply() {
     if (!_disposed) _replyingTo.value = null;

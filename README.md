@@ -389,13 +389,16 @@ the view updates.
 | `insertAll(messages)` | Adds many messages with one rebuild. |
 | `upsert(message)` | Inserts, or replaces the message with the same ID. |
 | `update(message)` | Replaces the message with the same ID. |
-| `updateStatus(id, status)` | Changes the delivery status. |
-| `appendText(id, delta)` | Appends streamed text. |
+| `updateStatus(id, status)` | Changes the delivery status. It only moves forward unless you pass `force: true`. |
+| `appendText(id, delta)` | Appends streamed text. Ignored once the stream is complete. |
 | `completeStream(id)` | Marks a streamed message as finished. |
 | `remove(id)` | Deletes a message. |
 | `setMessages(messages, newConversation: true)` | Replaces everything. With `newConversation`, also clears the reply, edit, typing users, attachments and draft, for example when switching chats. |
 | `editText(id, text)` | Replaces the text and shows the "edited" label. |
 | `toggleReaction(id, emoji, userId)` | Adds or removes a user's reaction. |
+| `setReaction(id, emoji, userId, reacted: true)` | Sets a user's reaction to a state. Calling it twice changes nothing, so server echoes are safe. |
+| `setReactions(id, reactions)` | Replaces every reaction with the state from your server. |
+| `replaceId(tempId, serverId)` | Gives a message the ID your server assigned. The temporary ID keeps working. |
 | `setTyping(user, isTyping: true)` | Shows or hides the typing indicator. |
 | `votePoll(id, optionId, userId)` | Records or removes a vote. |
 | `pin(id)` / `unpin(id)` | Pins or unpins a message. |
@@ -559,6 +562,45 @@ ChatView(
 )
 ```
 
+Reports can arrive out of order, so the status only moves forward:
+queued or sending, then sent, delivered and read. A late `sent` after
+`delivered` is ignored, `failed` is accepted until the message is delivered,
+and a failed message can go back to `sending` or `queued` to retry. Pass
+`force: true` to set any status.
+
+When your server gives the message its final ID, call `replaceId`.
+Replies, pins and `messageById` keep working with the temporary ID:
+
+```dart
+final tempId = 'local-${DateTime.now().microsecondsSinceEpoch}';
+controller.insert(TextMessage(
+  id: tempId,
+  author: me,
+  createdAt: DateTime.now(),
+  text: text,
+  status: MessageStatus.sending,
+));
+final saved = await api.send(text);
+controller
+  ..replaceId(tempId, saved.id)
+  ..updateStatus(saved.id, MessageStatus.sent);
+```
+
+If sending fails before the message is shown, put what the user wrote back
+in the input with `composer.restoreDraft`:
+
+```dart
+onSend: (outgoing) async {
+  if (outgoing is! OutgoingText) return;
+  try {
+    await api.send(outgoing.text, replyTo: outgoing.replyTo?.id);
+  } catch (_) {
+    controller.composer.restoreDraft(outgoing);
+    showError('Could not send. Try again.');
+  }
+},
+```
+
 ### Streaming answers (AI chats)
 
 Insert an empty message with `isStreaming: true`. It shows animated dots, then
@@ -578,6 +620,17 @@ await for (final token in llm.stream(prompt)) {
   controller.appendText(id, token);
 }
 controller.completeStream(id);
+```
+
+Tokens that arrive after `completeStream`, for example after the user tapped
+stop, are ignored. When the user can regenerate while an older stream is
+still running, pass the answer version so its late tokens are dropped too:
+
+```dart
+final version = (controller.messageById(id)! as TextMessage).versions.length;
+await for (final token in llm.stream(prompt)) {
+  controller.appendText(id, token, version: version);
+}
 ```
 
 Markdown is re-parsed safely on every chunk, so an unfinished code block
@@ -747,6 +800,14 @@ ChatView(
 
 `onTypingChanged(false)` fires after 3 seconds without keystrokes and when the
 message is sent.
+
+If a "stopped typing" event can get lost, give the controller a
+`typingTimeout`. A user then disappears from the indicator when no
+`setTyping(user, isTyping: true)` arrived for that long:
+
+```dart
+final controller = ChatController(typingTimeout: const Duration(seconds: 10));
+```
 
 ### Opening links
 
@@ -958,6 +1019,57 @@ ChatView(
 
 "Edit" fills the input with the message text and shows an edit banner; the
 send button becomes a check mark. Edited messages show an "edited" label.
+
+chatx deletes right away. To ask first, pass `confirmDelete` with your own
+dialog. It runs before `onDeleteMessage` and before
+`moderation.onDeleteForEveryone`, which cannot be undone, so confirming at
+least that one is recommended:
+
+```dart
+ChatView(
+  confirmDelete: (context, message, {required forEveryone}) async {
+    if (!forEveryone) return true; // undo is offered below
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Delete for everyone?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  },
+  // ...
+)
+```
+
+To offer undo instead of a dialog for "Delete", remove the message, wait
+before telling your backend, and put it back if the user taps Undo:
+
+```dart
+onDeleteMessage: (message) {
+  controller.remove(message.id);
+  final undo = Timer(const Duration(seconds: 5), () => api.delete(message.id));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: const Text('Message deleted'),
+    action: SnackBarAction(
+      label: 'Undo',
+      onPressed: () {
+        undo.cancel();
+        controller.insert(message);
+      },
+    ),
+  ));
+},
+```
 
 ### Unread messages
 
@@ -1444,6 +1556,28 @@ ChatView(
 Typing `@` suggests matching users above the input; picking one inserts
 `@Name`. In messages, `@Name` of a known user is shown in bold and is
 tappable, and mentions of the current user are highlighted.
+
+The users picked from the suggestions arrive in `OutgoingText.mentions`.
+Use their IDs to notify them, and store them in `TextMessage.mentionIds`:
+then only those users are shown as mentioned, so someone who takes another
+user's name cannot fake a mention of them.
+
+```dart
+onSend: (outgoing) {
+  if (outgoing case OutgoingText(:final text, :final mentions)) {
+    final ids = [for (final user in mentions) user.id];
+    api.send(text, mentionIds: ids); // your backend notifies them
+    controller.insert(TextMessage(
+      id: tempId(),
+      author: me,
+      createdAt: DateTime.now(),
+      text: text,
+      mentionIds: ids,
+      status: MessageStatus.sending,
+    ));
+  }
+},
+```
 
 ### Search
 

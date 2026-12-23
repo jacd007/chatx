@@ -1101,6 +1101,25 @@ class _Bubble extends StatelessWidget {
     );
   }
 
+  // Users whose `@Name` is shown as a mention. Mentions of the current
+  // user are highlighted even when the user is not in the list of people
+  // others can mention. When the message lists its mentioned IDs, only
+  // those users count, so a look-alike name cannot fake a mention.
+  List<ChatUser> _mentionable(ChatView view) {
+    final users = [
+      ...view.mentionableUsers,
+      if (!view.mentionableUsers.any((u) => u.id == view.currentUser.id))
+        view.currentUser,
+    ];
+    final message = details.message;
+    final ids = message is TextMessage ? message.mentionIds : null;
+    if (ids == null) return users;
+    return [
+      for (final user in users)
+        if (ids.contains(user.id)) user,
+    ];
+  }
+
   /// Markdown text with links, mentions and search highlights.
   Widget _richText(
     String text,
@@ -1122,11 +1141,7 @@ class _Bubble extends StatelessWidget {
           trailing: trailing,
           // Mentions of the current user are highlighted even when the
           // user is not in the list of people others can mention.
-          mentionableUsers: [
-            ...view.mentionableUsers,
-            if (!view.mentionableUsers.any((u) => u.id == view.currentUser.id))
-              view.currentUser,
-          ],
+          mentionableUsers: _mentionable(view),
           onMentionTap: view.onMentionTap,
           currentUserId: view.currentUser.id,
           highlight: query,
