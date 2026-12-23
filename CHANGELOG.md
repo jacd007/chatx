@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- `ChatView.maxMarkdownLength` and `ChatText.maxMarkdownLength` (default
+  100000): longer texts are shown as plain text.
+- `ChatText.isStreaming`: partial texts are not kept in the parse cache.
+  `ChatView` sets it for streaming messages.
+- `ChatController.upsertAll`: inserts or replaces many messages with one
+  notification. Use it for history pages, which can contain a message that
+  arrived in real time while the page loaded; `insertAll` throws on it.
+- `ChatController.conversationRevision`, which changes with
+  `setMessages(newConversation: true)`.
+
 ### Fixed
 
 - A single message can no longer freeze the conversation. The markdown
@@ -18,13 +30,13 @@ All notable changes to this project are documented here. The format follows
   texts, which pushed real messages out of it.
 - Code blocks that are already complete are not highlighted again for each
   streamed token.
-
-### Added
-
-- `ChatView.maxMarkdownLength` and `ChatText.maxMarkdownLength` (default
-  100000): longer texts are shown as plain text.
-- `ChatText.isStreaming`: partial texts are not kept in the parse cache.
-  `ChatView` sets it for streaming messages.
+- After `setMessages(newConversation: true)`, `ChatView` asks for older
+  messages of the new conversation. Before, when the previous conversation
+  had reached its oldest message, the new one never loaded its history.
+- When `ChatView` gets another controller, it checks whether that
+  controller needs older messages, and ignores a page that the previous
+  controller was still loading. Before, that page could stop paging for the
+  new one.
 
 ## 0.3.2 - 2026-12-05
 

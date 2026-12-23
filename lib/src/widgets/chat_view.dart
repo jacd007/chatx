@@ -464,6 +464,10 @@ class _ChatViewState extends State<ChatView> {
   bool _loadingMore = false;
   bool _hasMore = true;
   bool _loadFailed = false;
+  // Increments when paging restarts, so a page requested for a previous
+  // controller or conversation does not change the state of this one.
+  int _loadGeneration = 0;
+  int _conversationRevision = 0;
 
   StreamSubscription<ChatScrollRequest>? _scrollRequests;
   final ValueNotifier<DateTime?> _floatingDate = ValueNotifier(null);
@@ -607,8 +611,7 @@ class _ChatViewState extends State<ChatView> {
       _attachController(widget.controller);
       _anchorId = null;
       _resetKnownMessages();
-      _hasMore = true;
-      _loadFailed = false;
+      _restartPaging();
     }
     if (oldWidget.scrollController != widget.scrollController) {
       (oldWidget.scrollController ?? _ownScrollController)
@@ -681,6 +684,7 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _attachController(ChatController controller) {
+    _conversationRevision = controller.conversationRevision;
     controller
       ..addListener(_onMessagesChanged)
       ..selectedIds.addListener(_onSelectionChanged);
@@ -772,6 +776,10 @@ class _ChatViewState extends State<ChatView> {
   bool get _isAwayFromBottom => _distanceFromBottom > _scrollButtonOffset;
 
   void _onMessagesChanged() {
+    if (widget.controller.conversationRevision != _conversationRevision) {
+      _conversationRevision = widget.controller.conversationRevision;
+      _restartPaging();
+    }
     final messages = widget.controller.messages;
     final hadMessages = _knownIds.isNotEmpty;
 
@@ -1017,15 +1025,26 @@ class _ChatViewState extends State<ChatView> {
     return false;
   }
 
+  // Forgets the paging state of the previous controller or conversation and
+  // checks whether the new one needs older messages.
+  void _restartPaging() {
+    _loadGeneration++;
+    _loadingMore = false;
+    _hasMore = true;
+    _loadFailed = false;
+    _scheduleLoadMoreCheck();
+  }
+
   Future<void> _loadMore() async {
     final onLoadMore = widget.onLoadMore;
     if (onLoadMore == null || _loadingMore || !_hasMore || _loadFailed) {
       return;
     }
+    final generation = _loadGeneration;
     setState(() => _loadingMore = true);
     try {
       final hasMore = await onLoadMore();
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loadingMore = false;
         _hasMore = hasMore;
@@ -1040,7 +1059,7 @@ class _ChatViewState extends State<ChatView> {
           context: ErrorDescription('while loading older messages'),
         ),
       );
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loadingMore = false;
         _loadFailed = true;
