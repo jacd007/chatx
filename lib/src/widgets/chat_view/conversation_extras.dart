@@ -462,3 +462,66 @@ Future<void> _showMessageInfo(
     },
   );
 }
+
+/// Bottom sheet that lists the links of a message, so keyboard and screen
+/// reader users can open them. Picking one calls [onLinkTap].
+Future<void> _showLinks(
+  BuildContext context,
+  List<(String, Uri)> links,
+  ChatLocalizations l10n, {
+  required ValueChanged<Uri> onLinkTap,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    useSafeArea: true,
+    isScrollControlled: true,
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+    ),
+    builder: (sheetContext) {
+      final textTheme = Theme.of(sheetContext).textTheme;
+      return SafeArea(
+        child: ListView(
+          key: const Key('chatx_links_sheet'),
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: 16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(l10n.links, style: textTheme.titleLarge),
+            ),
+            for (final (index, (label, uri)) in links.indexed)
+              ListTile(
+                key: Key('chatx_link_$index'),
+                leading: const Icon(Icons.link_rounded),
+                title: Text(
+                  // Hidden and direction-changing characters cannot
+                  // disguise the label here.
+                  ChatTextSanitizer.strip(label),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                // The real destination, always left to right, with a
+                // look-alike domain spelled in ASCII (xn--...).
+                subtitle: Text(
+                  uri.host.isEmpty
+                      ? uri.toString()
+                      : uri
+                          .replace(host: Punycode.toAsciiHost(uri.host))
+                          .toString(),
+                  textDirection: TextDirection.ltr,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  onLinkTap(uri);
+                },
+              ),
+          ],
+        ),
+      );
+    },
+  );
+}

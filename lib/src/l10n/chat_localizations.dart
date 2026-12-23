@@ -245,6 +245,8 @@ class ChatLocalizations {
     this.thoughtFor = _thoughtForEn,
     this.checklistProgress = _checklistProgressEn,
     this.unreadMentions = _unreadMentionsEn,
+    this.answerComplete = _answerCompleteEn,
+    this.spoilerTag = 'Spoiler',
   });
 
   /// Placeholder of the message input.
@@ -812,6 +814,13 @@ class ChatLocalizations {
   /// Accessibility label of the button that jumps to unread mentions.
   final ChatCountLabel unreadMentions;
 
+  /// Read by screen readers when a streamed answer from another user ends.
+  /// Receives the author's name.
+  final ChatNameLabel answerComplete;
+
+  /// Tag shown over hidden spoiler media.
+  final String spoilerTag;
+
   /// English strings.
   static const ChatLocalizations en = ChatLocalizations();
 
@@ -1005,6 +1014,8 @@ class ChatLocalizations {
     thoughtFor: _thoughtForEs,
     checklistProgress: _checklistProgressEs,
     unreadMentions: _unreadMentionsEs,
+    answerComplete: _answerCompleteEs,
+    spoilerTag: 'Spoiler',
   );
 
   /// Portuguese strings.
@@ -1197,6 +1208,8 @@ class ChatLocalizations {
     thoughtFor: _thoughtForPt,
     checklistProgress: _checklistProgressPt,
     unreadMentions: _unreadMentionsPt,
+    answerComplete: _answerCompletePt,
+    spoilerTag: 'Spoiler',
   );
 
   /// French strings.
@@ -1389,6 +1402,8 @@ class ChatLocalizations {
     thoughtFor: _thoughtForFr,
     checklistProgress: _checklistProgressFr,
     unreadMentions: _unreadMentionsFr,
+    answerComplete: _answerCompleteFr,
+    spoilerTag: 'Spoiler',
   );
 
   /// German strings.
@@ -1581,6 +1596,8 @@ class ChatLocalizations {
     thoughtFor: _thoughtForDe,
     checklistProgress: _checklistProgressDe,
     unreadMentions: _unreadMentionsDe,
+    answerComplete: _answerCompleteDe,
+    spoilerTag: 'Spoiler',
   );
 
   /// Built-in strings by language code.
@@ -1861,6 +1878,13 @@ class ChatLocalizations {
 
   static String _unreadMentionsDe(int count) =>
       count == 1 ? '1 ungelesene Erwähnung' : '$count ungelesene Erwähnungen';
+
+  static String _answerCompleteEn(String name) => '$name finished answering';
+  static String _answerCompleteEs(String name) => '$name terminó de responder';
+  static String _answerCompletePt(String name) => '$name terminou de responder';
+  static String _answerCompleteFr(String name) => '$name a fini de répondre';
+  static String _answerCompleteDe(String name) =>
+      '$name hat fertig geantwortet';
 
   /// Returns the built-in strings for [locale], or [en] if the language is
   /// not bundled.
@@ -2182,6 +2206,8 @@ class ChatLocalizations {
     ChatCountLabel? thoughtFor,
     ChatStepLabel? checklistProgress,
     ChatCountLabel? unreadMentions,
+    ChatNameLabel? answerComplete,
+    String? spoilerTag,
   }) {
     return ChatLocalizations(
       inputHint: inputHint ?? this.inputHint,
@@ -2372,6 +2398,238 @@ class ChatLocalizations {
       thoughtFor: thoughtFor ?? this.thoughtFor,
       checklistProgress: checklistProgress ?? this.checklistProgress,
       unreadMentions: unreadMentions ?? this.unreadMentions,
+      answerComplete: answerComplete ?? this.answerComplete,
+      spoilerTag: spoilerTag ?? this.spoilerTag,
     );
   }
+
+  /// Names of the strings in this object that are still the ones of
+  /// [base], English by default.
+  ///
+  /// Use it while writing a translation, for example in a test or an
+  /// `assert`, to find what you missed:
+  ///
+  /// ```dart
+  /// assert(() {
+  ///   final missing = arabic.untranslatedFields();
+  ///   if (missing.isNotEmpty) debugPrint('Untranslated: $missing');
+  ///   return true;
+  /// }());
+  /// ```
+  ///
+  /// Some strings are the same in several languages, such as "Spoiler";
+  /// they are listed too.
+  List<String> untranslatedFields({ChatLocalizations base = en}) {
+    final mine = _fields();
+    final theirs = base._fields();
+    return [
+      for (final MapEntry(:key, :value) in mine.entries)
+        if (_sameValue(value, theirs[key])) key,
+    ];
+  }
+
+  static bool _sameValue(Object? a, Object? b) {
+    if (a is List<String> && b is List<String>) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (a[i] != b[i]) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
+
+  // Every field, by name. A test checks that none is missing.
+  Map<String, Object?> _fields() => {
+        'inputHint': inputHint,
+        'sendButton': sendButton,
+        'today': today,
+        'yesterday': yesterday,
+        'edited': edited,
+        'you': you,
+        'someone': someone,
+        'typing': typing,
+        'copy': copy,
+        'retry': retry,
+        'failedToSend': failedToSend,
+        'loadMoreFailed': loadMoreFailed,
+        'scrollToBottom': scrollToBottom,
+        'unreadMessages': unreadMessages,
+        'emptyState': emptyState,
+        'unsupportedMessage': unsupportedMessage,
+        'statusSending': statusSending,
+        'statusSent': statusSent,
+        'statusDelivered': statusDelivered,
+        'statusRead': statusRead,
+        'statusFailed': statusFailed,
+        'reply': reply,
+        'edit': edit,
+        'delete': delete,
+        'cancel': cancel,
+        'replyingTo': replyingTo,
+        'editingMessage': editingMessage,
+        'unreadSeparator': unreadSeparator,
+        'quoteUnavailable': quoteUnavailable,
+        'addReaction': addReaction,
+        'reactionLabel': reactionLabel,
+        'reactions': reactions,
+        'spoiler': spoiler,
+        'photo': photo,
+        'file': file,
+        'voiceMessage': voiceMessage,
+        'poll': poll,
+        'pollVotes': pollVotes,
+        'pollSelectOne': pollSelectOne,
+        'pollSelectMany': pollSelectMany,
+        'pollClosed': pollClosed,
+        'countdownCompleted': countdownCompleted,
+        'countdownDays': countdownDays,
+        'countdownHours': countdownHours,
+        'countdownMinutes': countdownMinutes,
+        'countdownSeconds': countdownSeconds,
+        'pinnedMessage': pinnedMessage,
+        'pin': pin,
+        'unpin': unpin,
+        'select': select,
+        'selectedCount': selectedCount,
+        'searchHint': searchHint,
+        'searchNoResults': searchNoResults,
+        'searchPrevious': searchPrevious,
+        'searchNext': searchNext,
+        'holdToRecord': holdToRecord,
+        'slideToCancel': slideToCancel,
+        'play': play,
+        'pause': pause,
+        'uploading': uploading,
+        'close': close,
+        'mentionSuggestions': mentionSuggestions,
+        'survey': survey,
+        'surveyQuestions': surveyQuestions,
+        'surveyResponses': surveyResponses,
+        'surveyAnswer': surveyAnswer,
+        'surveyAnswered': surveyAnswered,
+        'surveyClosed': surveyClosed,
+        'surveyStep': surveyStep,
+        'surveyNext': surveyNext,
+        'surveyBack': surveyBack,
+        'surveySubmit': surveySubmit,
+        'surveyOptional': surveyOptional,
+        'surveyTextHint': surveyTextHint,
+        'npsLow': npsLow,
+        'npsHigh': npsHigh,
+        'threadReplies': threadReplies,
+        'seenBy': seenBy,
+        'messageInfo': messageInfo,
+        'readBy': readBy,
+        'forward': forward,
+        'forwardedFrom': forwardedFrom,
+        'expiresIn': expiresIn,
+        'online': online,
+        'lastSeen': lastSeen,
+        'justNow': justNow,
+        'minutesAgo': minutesAgo,
+        'todayAt': todayAt,
+        'yesterdayAt': yesterdayAt,
+        'members': members,
+        'emoji': emoji,
+        'keyboard': keyboard,
+        'searchEmoji': searchEmoji,
+        'emojiCategories': emojiCategories,
+        'moreReactions': moreReactions,
+        'typingShort': typingShort,
+        'regenerate': regenerate,
+        'goodResponse': goodResponse,
+        'badResponse': badResponse,
+        'stopGenerating': stopGenerating,
+        'copyCode': copyCode,
+        'copied': copied,
+        'translate': translate,
+        'translated': translated,
+        'showOriginal': showOriginal,
+        'showTranslation': showTranslation,
+        'translating': translating,
+        'translationFailed': translationFailed,
+        'location': location,
+        'liveLocation': liveLocation,
+        'liveUntil': liveUntil,
+        'event': event,
+        'rsvpGoing': rsvpGoing,
+        'rsvpMaybe': rsvpMaybe,
+        'rsvpNotGoing': rsvpNotGoing,
+        'rsvpSummary': rsvpSummary,
+        'contact': contact,
+        'call': call,
+        'sendEmail': sendEmail,
+        'addContact': addContact,
+        'sticker': sticker,
+        'deleteForEveryone': deleteForEveryone,
+        'messageDeleted': messageDeleted,
+        'editHistory': editHistory,
+        'currentVersion': currentVersion,
+        'scheduledFor': scheduledFor,
+        'scheduleMessage': scheduleMessage,
+        'sendNow': sendNow,
+        'inOneHour': inOneHour,
+        'tonight': tonight,
+        'tomorrowMorning': tomorrowMorning,
+        'pickDateTime': pickDateTime,
+        'readOnly': readOnly,
+        'slowModeWait': slowModeWait,
+        'report': report,
+        'block': block,
+        'save': save,
+        'unsave': unsave,
+        'saved': saved,
+        'statusQueued': statusQueued,
+        'offline': offline,
+        'connecting': connecting,
+        'attach': attach,
+        'removeAttachment': removeAttachment,
+        'addCaption': addCaption,
+        'bold': bold,
+        'italic': italic,
+        'strikethrough': strikethrough,
+        'code': code,
+        'link': link,
+        'thinking': thinking,
+        'reasoning': reasoning,
+        'sources': sources,
+        'previousVersion': previousVersion,
+        'nextVersion': nextVersion,
+        'video': video,
+        'playVideo': playVideo,
+        'transcribe': transcribe,
+        'transcribing': transcribing,
+        'checklist': checklist,
+        'view': view,
+        'paymentRequest': paymentRequest,
+        'paymentSent': paymentSent,
+        'pay': pay,
+        'decline': decline,
+        'paymentPending': paymentPending,
+        'paymentPaid': paymentPaid,
+        'paymentDeclined': paymentDeclined,
+        'paymentCancelled': paymentCancelled,
+        'voiceCall': voiceCall,
+        'videoCall': videoCall,
+        'missedCall': missedCall,
+        'declinedCall': declinedCall,
+        'callBack': callBack,
+        'roleOwner': roleOwner,
+        'roleAdmin': roleAdmin,
+        'roleModerator': roleModerator,
+        'sendMessage': sendMessage,
+        'membersTitle': membersTitle,
+        'media': media,
+        'files': files,
+        'links': links,
+        'galleryEmpty': galleryEmpty,
+        'jumpToDate': jumpToDate,
+        'moreActions': moreActions,
+        'thoughtFor': thoughtFor,
+        'checklistProgress': checklistProgress,
+        'unreadMentions': unreadMentions,
+        'answerComplete': answerComplete,
+        'spoilerTag': spoilerTag,
+      };
 }

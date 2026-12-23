@@ -282,7 +282,7 @@ Future<void> _showEditHistory(BuildContext context, TextMessage message) {
               Text(label, style: textTheme.labelSmall),
               const SizedBox(height: 4),
               ChatText(
-                view?.textSanitizer?.call(text) ?? text,
+                view?.textSanitizer(text) ?? text,
                 onCopyText: view?.onCopyText,
               ),
             ],

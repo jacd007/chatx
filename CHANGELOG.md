@@ -4,6 +4,128 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 - 2026-12-23
+
+Robustness, server sync, streaming and accessibility. Some defaults
+change: see "Changed" before upgrading.
+
+### Changed
+
+- **Message bodies drop bidirectional overrides by default.**
+  `ChatView.textSanitizer` defaults to the new
+  `ChatTextSanitizer.stripOverrides`, which removes U+202A to U+202E, so
+  `invoice\u202Efdp.exe` cannot read as `invoiceexe.pdf`. Direction marks
+  and isolates stay, because Arabic and Hebrew text needs them. `null` now
+  means this default; pass the new `ChatTextSanitizer.none` to show text as
+  sent. `ChatView.textSanitizer` is no longer nullable.
+- `ChatTextSanitizer.strip` also removes U+2061 to U+2064, the soft hyphen,
+  U+034F, U+180E and the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0,
+  which make names look blank or identical.
+- `ChatController.updateStatus` only moves the status forward (queued or
+  sending, sent, delivered, read), so delivery reports that arrive out of
+  order no longer move a read message back to sent. `failed` is accepted
+  until the message is delivered, and a failed message can go back to
+  sending or queued to retry. Pass `force: true` for the previous behavior.
+- `ChatController.appendText` ignores messages that are not streaming, so
+  tokens that arrive after `completeStream` no longer change the answer.
+  Its new `version` argument also drops tokens of an earlier answer after
+  `startRegeneration`.
+- `ChatController.search`, and so `ChatSearchController`, skips messages
+  that are still streaming. They are found once `completeStream` ends them.
+- Hover buttons (Reply, React, More) are 44×44 instead of 34×32.
+
+### Added
+
+- `ChatView.maxMarkdownLength` and `ChatText.maxMarkdownLength` (default
+  100000): longer texts are shown as plain text.
+- `ChatText.isStreaming`: partial texts are not kept in the parse cache.
+  `ChatView` sets it for streaming messages.
+- `ChatController.upsertAll`: inserts or replaces many messages with one
+  notification. Use it for history pages, which can contain a message that
+  arrived in real time while the page loaded; `insertAll` throws on it.
+- `ChatController.conversationRevision`, which changes with
+  `setMessages(newConversation: true)`.
+- `ChatController.setReaction(id, emoji, userId, reacted:)` and
+  `setReactions(id, reactions)`: apply reaction state from your server
+  without undoing an optimistic toggle.
+- `ChatController.replaceId(oldId, newId)` gives a message the ID your
+  server assigned. `messageById`, `watch`, `remove`, replies, pins,
+  selection and saved messages keep working with the temporary ID.
+  `resolveId`, `previousIdOf` and `ChatMessage.withId` support it.
+- `ChatController(typingTimeout:)`: typing users disappear by themselves
+  when a "stopped typing" event is lost.
+- `OutgoingText.mentions` lists the users picked from the mention
+  suggestions. Store their IDs in the new `TextMessage.mentionIds` and only
+  those users are shown as mentioned, so a look-alike name cannot fake a
+  mention.
+- `ChatComposerController.restoreDraft(outgoing)` puts a text that failed
+  to send back in the input, with its reply.
+- `ChatView.confirmDelete` (`ChatDeleteConfirmation`): asked before
+  `onDeleteMessage` and `onDeleteForEveryone` run. chatx shows no dialog
+  of its own. The README shows a confirmation and an undo recipe.
+- Screen readers announce once when another user's streamed answer ends.
+  The text is the new `ChatLocalizations.answerComplete`, translated in the
+  five bundled languages.
+- `ChatController.lastContentChangeId`: the message behind the latest
+  `contentChanges` notification.
+- Key `chatx_streaming_caret` on the caret of a streaming answer.
+- The message menu opens from the keyboard on a focused message: Shift+F10
+  and the context menu key always, Enter and Space when tapping the message
+  does nothing else. Buttons inside a message keep their own keys.
+- "Links" entry in the message menu, when `onLinkTap` is set and the message
+  has links. It lists each label with its real address
+  (`chatx_links_sheet`, `chatx_link_<index>`).
+- `ChatLocalizations.spoilerTag` for the tag over hidden spoiler media,
+  which was always "Spoiler".
+- `ChatMessageAction.id`: menu entries get the key `chatx_menu_<id>`, so
+  tests find them in any language. The default entries have IDs such as
+  `reply`, `copy` and `delete`.
+- `ChatLocalizations.untranslatedFields()` lists the strings of a
+  translation that are still English.
+- README: a "Team chat" recipe (temporary IDs, server echoes, reactions,
+  out-of-order reports, typing timeout and retry), testing tips, and the
+  `chatx_reactions_<id>` and `chatx_menu_<id>` keys.
+
+### Fixed
+
+- A single message can no longer freeze the conversation. The markdown
+  parser runs in linear time on any input: a 100,000-character line of
+  unclosed `**`, `_`, `||`, `[a](` or `#` markers took several seconds or
+  more, and 20,000 nested `>` quotes could overflow the stack. Quotes,
+  styles and links nest up to 32 levels; deeper markers are shown as text.
+  Valid markdown renders as before.
+- Streaming answers no longer fill the shared markdown cache with partial
+  texts, which pushed real messages out of it.
+- Code blocks that are already complete are not highlighted again for each
+  streamed token.
+- After `setMessages(newConversation: true)`, `ChatView` asks for older
+  messages of the new conversation. Before, when the previous conversation
+  had reached its oldest message, the new one never loaded its history.
+- When `ChatView` gets another controller, it checks whether that
+  controller needs older messages, and ignores a page that the previous
+  controller was still loading. Before, that page could stop paging for the
+  new one.
+- Bidi characters in a link label can no longer reorder the real host
+  shown after it: labels are cleaned with `ChatTextSanitizer.strip`, and
+  the label and the host are isolated.
+- The real host of a deceptive link is shown in punycode when it has
+  non-ASCII letters (`xn--mbanco-pvf.com`), instead of percent-encoded text.
+- `ChatLinkPolicy.isDeceptive` no longer flags a label and a target that
+  are the same host in Unicode and in punycode (`españa.es` and
+  `xn--espaa-rta.es`).
+- `ChatLinkPreviewFetcher` refuses more addresses that reach private
+  networks: IPv4-compatible `::a.b.c.d`, NAT64 `64:ff9b::/96` and
+  `64:ff9b:1::/48`, 6to4 `2002::/16`, Teredo `2001::/32`, site-local
+  `fec0::/10`, `192.0.0.0/24`, the benchmarking range `198.18.0.0/15` and
+  the documentation ranges.
+- Streamed tokens no longer rebuild the input bar. It now rebuilds only when
+  the stop button appears or goes away.
+- An open search no longer searches the whole conversation for every
+  streamed token.
+- The streaming caret is shown when `ChatAiOptions.onTranslate` is set.
+- The time, status and "edited" or "scheduled" labels under a bubble wrap
+  instead of overflowing at large text sizes on narrow screens.
+
 ## 0.3.2 - 2026-12-05
 
 Documentation only. No API or behavior changes.

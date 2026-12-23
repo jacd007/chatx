@@ -213,6 +213,7 @@ follows your app's theme.
   - [Supabase](#supabase)
   - [WebSocket](#websocket)
   - [LLM streaming (server-sent events)](#llm-streaming-server-sent-events)
+  - [Team chat](#team-chat)
 - [Testing your chat](#testing-your-chat)
 - [Performance](#performance)
 - [Markdown reference](#markdown-reference)
@@ -388,14 +389,18 @@ the view updates.
 | `insert(message)` | Adds a message. Throws if the ID exists. |
 | `insertAll(messages)` | Adds many messages with one rebuild. |
 | `upsert(message)` | Inserts, or replaces the message with the same ID. |
+| `upsertAll(messages)` | Inserts or replaces many messages with one rebuild. Use it for history pages. |
 | `update(message)` | Replaces the message with the same ID. |
-| `updateStatus(id, status)` | Changes the delivery status. |
-| `appendText(id, delta)` | Appends streamed text. |
+| `updateStatus(id, status)` | Changes the delivery status. It only moves forward unless you pass `force: true`. |
+| `appendText(id, delta)` | Appends streamed text. Ignored once the stream is complete. |
 | `completeStream(id)` | Marks a streamed message as finished. |
 | `remove(id)` | Deletes a message. |
 | `setMessages(messages, newConversation: true)` | Replaces everything. With `newConversation`, also clears the reply, edit, typing users, attachments and draft, for example when switching chats. |
 | `editText(id, text)` | Replaces the text and shows the "edited" label. |
 | `toggleReaction(id, emoji, userId)` | Adds or removes a user's reaction. |
+| `setReaction(id, emoji, userId, reacted: true)` | Sets a user's reaction to a state. Calling it twice changes nothing, so server echoes are safe. |
+| `setReactions(id, reactions)` | Replaces every reaction with the state from your server. |
+| `replaceId(tempId, serverId)` | Gives a message the ID your server assigned. The temporary ID keeps working. |
 | `setTyping(user, isTyping: true)` | Shows or hides the typing indicator. |
 | `votePoll(id, optionId, userId)` | Records or removes a vote. |
 | `pin(id)` / `unpin(id)` | Pins or unpins a message. |
@@ -559,6 +564,45 @@ ChatView(
 )
 ```
 
+Reports can arrive out of order, so the status only moves forward:
+queued or sending, then sent, delivered and read. A late `sent` after
+`delivered` is ignored, `failed` is accepted until the message is delivered,
+and a failed message can go back to `sending` or `queued` to retry. Pass
+`force: true` to set any status.
+
+When your server gives the message its final ID, call `replaceId`.
+Replies, pins and `messageById` keep working with the temporary ID:
+
+```dart
+final tempId = 'local-${DateTime.now().microsecondsSinceEpoch}';
+controller.insert(TextMessage(
+  id: tempId,
+  author: me,
+  createdAt: DateTime.now(),
+  text: text,
+  status: MessageStatus.sending,
+));
+final saved = await api.send(text);
+controller
+  ..replaceId(tempId, saved.id)
+  ..updateStatus(saved.id, MessageStatus.sent);
+```
+
+If sending fails before the message is shown, put what the user wrote back
+in the input with `composer.restoreDraft`:
+
+```dart
+onSend: (outgoing) async {
+  if (outgoing is! OutgoingText) return;
+  try {
+    await api.send(outgoing.text, replyTo: outgoing.replyTo?.id);
+  } catch (_) {
+    controller.composer.restoreDraft(outgoing);
+    showError('Could not send. Try again.');
+  }
+},
+```
+
 ### Streaming answers (AI chats)
 
 Insert an empty message with `isStreaming: true`. It shows animated dots, then
@@ -580,8 +624,24 @@ await for (final token in llm.stream(prompt)) {
 controller.completeStream(id);
 ```
 
+Tokens that arrive after `completeStream`, for example after the user tapped
+stop, are ignored. When the user can regenerate while an older stream is
+still running, pass the answer version so its late tokens are dropped too:
+
+```dart
+final version = (controller.messageById(id)! as TextMessage).versions.length;
+await for (final token in llm.stream(prompt)) {
+  controller.appendText(id, token, version: version);
+}
+```
+
 Markdown is re-parsed safely on every chunk, so an unfinished code block
 renders correctly while it streams.
+
+While the answer streams, only its bubble rebuilds: the input, the list and
+search are left alone. Search skips the message until it is complete. When
+the answer ends, screen readers hear "Assistant finished answering" once
+(`ChatLocalizations.answerComplete`), never one announcement per token.
 
 ### AI answer controls
 
@@ -716,7 +776,7 @@ return whether older messages remain:
 ChatView(
   onLoadMore: () async {
     final page = await api.history(roomId, before: oldestCursor, limit: 30);
-    controller.insertAll(page.map(toMessage));
+    controller.upsertAll(page.map(toMessage));
     oldestCursor = page.isEmpty ? oldestCursor : page.last.cursor;
     return page.length == 30; // false stops further calls
   },
@@ -724,8 +784,17 @@ ChatView(
 )
 ```
 
+Use `upsertAll`, not `insertAll`: a message can arrive in real time while
+the page loads, and the page then contains it too. `upsertAll` replaces it;
+`insertAll` throws on IDs that are already present.
+
 If `onLoadMore` throws, chatx shows a retry button at the top and reports the
 error to `FlutterError.onError` (so Crashlytics or Sentry receive it).
+
+When the user switches chats, call
+`setMessages(firstPage, newConversation: true)` or give `ChatView` another
+controller. Either way chatx asks for older messages again, and ignores a
+page that was still loading for the previous chat.
 
 ### Typing indicator
 
@@ -747,6 +816,14 @@ ChatView(
 
 `onTypingChanged(false)` fires after 3 seconds without keystrokes and when the
 message is sent.
+
+If a "stopped typing" event can get lost, give the controller a
+`typingTimeout`. A user then disappears from the indicator when no
+`setTyping(user, isTyping: true)` arrived for that long:
+
+```dart
+final controller = ChatController(typingTimeout: const Duration(seconds: 10));
+```
 
 ### Opening links
 
@@ -774,7 +851,10 @@ ChatView(
 A markdown link can show one address and open another, as in
 `[bank.com](https://evil.com)`. When the label looks like an address and its
 host differs from the target, chatx shows the real host after the label:
-`bank.com (evil.com)`. The link still opens its target. To block such links
+`bank.com (evil.com)`. A host with non-ASCII letters is shown in punycode,
+so a look-alike such as `[mibanco.com](https://mіbanco.com)` (Cyrillic `і`)
+shows `mibanco.com (xn--mbanco-pvf.com)`. The same host written in Unicode
+and in punycode is not flagged. The link still opens its target. To block such links
 instead, check them in `onLinkTap`. The label is not passed there, so a
 simple option is to confirm before opening (`confirmOpen` is your own
 dialog):
@@ -958,6 +1038,57 @@ ChatView(
 
 "Edit" fills the input with the message text and shows an edit banner; the
 send button becomes a check mark. Edited messages show an "edited" label.
+
+chatx deletes right away. To ask first, pass `confirmDelete` with your own
+dialog. It runs before `onDeleteMessage` and before
+`moderation.onDeleteForEveryone`, which cannot be undone, so confirming at
+least that one is recommended:
+
+```dart
+ChatView(
+  confirmDelete: (context, message, {required forEveryone}) async {
+    if (!forEveryone) return true; // undo is offered below
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Delete for everyone?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  },
+  // ...
+)
+```
+
+To offer undo instead of a dialog for "Delete", remove the message, wait
+before telling your backend, and put it back if the user taps Undo:
+
+```dart
+onDeleteMessage: (message) {
+  controller.remove(message.id);
+  final undo = Timer(const Duration(seconds: 5), () => api.delete(message.id));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: const Text('Message deleted'),
+    action: SnackBarAction(
+      label: 'Undo',
+      onPressed: () {
+        undo.cancel();
+        controller.insert(message);
+      },
+    ),
+  ));
+},
+```
 
 ### Unread messages
 
@@ -1415,8 +1546,10 @@ ChatLinkPreviewOptions(resolver: const ChatLinkPreviewFetcher().call)
 > `resolveIncoming: false` to limit it). Pages are untrusted: the fetcher
 > stops after `timeout` (5 s), reads at most `maxBytes` (512 KB), follows at
 > most 3 redirects, accepts only HTML over `http` and `https`, and refuses
-> loopback, private and link-local hosts unless `allowPrivateNetworks` is
-> `true`. It does not work on the web (`ChatLinkPreviewFetcher.isSupported`
+> loopback, private, link-local and reserved hosts, also behind IPv6 forms
+> such as NAT64 and 6to4, unless `allowPrivateNetworks` is `true`. It cannot
+> stop a host whose DNS answer changes between the check and the
+> connection. It does not work on the web (`ChatLinkPreviewFetcher.isSupported`
 > is `false` and it returns `null`). For production apps, prefer a resolver
 > that asks your backend.
 
@@ -1445,6 +1578,28 @@ Typing `@` suggests matching users above the input; picking one inserts
 `@Name`. In messages, `@Name` of a known user is shown in bold and is
 tappable, and mentions of the current user are highlighted.
 
+The users picked from the suggestions arrive in `OutgoingText.mentions`.
+Use their IDs to notify them, and store them in `TextMessage.mentionIds`:
+then only those users are shown as mentioned, so someone who takes another
+user's name cannot fake a mention of them.
+
+```dart
+onSend: (outgoing) {
+  if (outgoing case OutgoingText(:final text, :final mentions)) {
+    final ids = [for (final user in mentions) user.id];
+    api.send(text, mentionIds: ids); // your backend notifies them
+    controller.insert(TextMessage(
+      id: tempId(),
+      author: me,
+      createdAt: DateTime.now(),
+      text: text,
+      mentionIds: ids,
+      status: MessageStatus.sending,
+    ));
+  }
+},
+```
+
 ### Search
 
 ```dart
@@ -1462,7 +1617,8 @@ Scaffold(
 
 Matches are highlighted in every message, the bar shows "2/7", and the
 arrows jump between results. Search looks at text, captions, file names,
-polls and countdowns, ignoring case and markdown.
+polls and countdowns, ignoring case and markdown. A message that is still
+streaming is searched once `completeStream` ends it.
 
 ### Selection
 
@@ -1778,9 +1934,14 @@ in the selection menu. On keyboards:
 | ↑ in an empty field | Edit your last message |
 | Esc | Cancel the edit, the reply or the attachments |
 
+With a keyboard, Tab moves to a message. Shift+F10 or the context menu key
+open its menu, and Enter or Space open it too when tapping the message does
+nothing else. From the menu, "Links" lists the links of the message so they
+can be opened without a mouse; it appears when `onLinkTap` is set.
+
 With a mouse, right-click opens the message menu and hovering a message
-shows Reply, React and More. The hover buttons are on by default; turn them
-off with:
+shows Reply, React and More, as 44×44 buttons. The hover buttons are on by
+default; turn them off with:
 
 ```dart
 ChatView(
@@ -2339,11 +2500,12 @@ Other `ChatView` options, with their defaults:
 | `showUserNames` | `true` | Author name above incoming groups. |
 | `showDateSeparators` | `true` | Day labels between messages. |
 | `enableMarkdown` | `true` | Markdown in text messages. |
+| `maxMarkdownLength` | 100000 | Longer texts are shown as plain text. |
 | `enableJumboEmoji` | `true` | Messages with one to three emoji are shown large, without a bubble. |
 | `groupingInterval` | 5 minutes | Messages by the same author closer than this are grouped. |
 | `inputEnabled` | `true` | Whether the user can type. |
 | `inputMaxLength` | none | Maximum length of the input. |
-| `textSanitizer` | none | Transforms the text of messages and captions before it is shown, for example `ChatTextSanitizer.strip`. The stored messages don't change. |
+| `textSanitizer` | `ChatTextSanitizer.stripOverrides` | Transforms the text of messages and captions before it is shown. The default removes bidi overrides; `ChatTextSanitizer.strip` removes every invisible control; `ChatTextSanitizer.none` shows text as sent. The stored messages don't change. |
 | `onCopyText` | none | Handles every copy action (see [Copying text](#copying-text)). |
 | `onMessageTap` | none | Called with the tapped message. |
 | `onAvatarTap` | none | Called with the user of the tapped avatar. |
@@ -2393,7 +2555,14 @@ ChatView(
 
 Add a language by passing your strings to `ChatView.localizations`. Every
 string you leave out is English, so a chatx update that adds strings never
-breaks your translation:
+breaks your translation. `untranslatedFields()` lists the strings you have
+not translated yet, for example in a test:
+
+```dart
+test('Italian is complete', () {
+  expect(italian.untranslatedFields(), isEmpty);
+});
+```
 
 ```dart
 ChatView(
@@ -2474,7 +2643,7 @@ Future<void> send(String text, ChatMessage? replyTo) async {
 ```
 
 Load older pages in `onLoadMore` with `startAfterDocument` and
-`controller.insertAll`. Return `false` when a page comes back empty.
+`controller.upsertAll`. Return `false` when a page comes back empty.
 
 ### Supabase
 
@@ -2611,6 +2780,122 @@ Future<void> ask(String prompt) async {
 Keep API keys on your server. Call your own endpoint from the app, never
 the LLM provider directly.
 
+### Team chat
+
+A group chat on your own server has to deal with events that arrive twice,
+late or never. This recipe keeps the controller in step with the server:
+
+- Messages are shown at once with a temporary ID, and get the server ID
+  when the server confirms them.
+- The echo of your own message does not show it twice.
+- Reactions apply the server state, so an echo cannot undo a tap.
+- Delivery reports that arrive out of order cannot move a status back.
+- A lost "stopped typing" event does not leave someone typing forever.
+- A failed message can be sent again, with its attachments.
+
+```dart
+final controller = ChatController(typingTimeout: const Duration(seconds: 10));
+// Temporary ID -> what was sent, to send it again on retry.
+final pending = <String, ChatOutgoing>{};
+
+void send(ChatOutgoing outgoing, String tempId) {
+  pending[tempId] = outgoing;
+  final payload = switch (outgoing) {
+    OutgoingText(:final text, :final replyTo, :final mentions) => {
+        'text': text,
+        'replyTo': replyTo?.id,
+        'mentions': [for (final user in mentions) user.id],
+      },
+    OutgoingAttachments(:final attachments, :final caption) => {
+        'caption': caption,
+        'files': uploadedUrls(attachments), // your upload
+      },
+    _ => null,
+  };
+  if (payload == null) return;
+  // clientId lets the server echo tell us which message it confirms.
+  socket.sink.add(jsonEncode({'type': 'send', 'clientId': tempId, ...payload}));
+}
+
+socket.stream.listen((raw) {
+  final event = jsonDecode(raw as String) as Map<String, dynamic>;
+  switch (event['type']) {
+    case 'message':
+      final clientId = event['clientId'] as String?;
+      if (clientId != null && controller.contains(clientId)) {
+        // Our own message: give it the server ID instead of adding it again.
+        controller
+          ..replaceId(clientId, event['id'] as String)
+          ..updateStatus(event['id'] as String, MessageStatus.sent);
+        pending.remove(clientId);
+      } else {
+        controller.upsert(messageFromJson(event)); // your mapping
+      }
+    case 'failed':
+      controller.updateStatus(event['clientId'] as String, MessageStatus.failed);
+    case 'delivered' || 'read':
+      controller.updateStatus(
+        event['id'] as String,
+        event['type'] == 'read' ? MessageStatus.read : MessageStatus.delivered,
+      );
+    case 'reaction':
+      controller.setReaction(
+        event['id'] as String,
+        event['emoji'] as String,
+        event['userId'] as String,
+        reacted: event['active'] as bool,
+      );
+    case 'typing':
+      controller.setTyping(
+        ChatUser(id: event['from'] as String, name: event['name'] as String?),
+        isTyping: event['active'] as bool,
+      );
+  }
+});
+
+ChatView(
+  controller: controller,
+  currentUser: me,
+  sendFeatures: const {ChatSendFeature.attachments},
+  onSend: (outgoing) {
+    final tempId = 'local-${DateTime.now().microsecondsSinceEpoch}';
+    if (outgoing is OutgoingText) {
+      controller.insert(TextMessage(
+        id: tempId,
+        author: me,
+        createdAt: DateTime.now(),
+        text: outgoing.text,
+        replyToId: outgoing.replyTo?.id,
+        mentionIds: [for (final user in outgoing.mentions) user.id],
+        status: MessageStatus.sending,
+      ));
+    }
+    // Insert attachments the same way, as image or file messages.
+    send(outgoing, tempId);
+  },
+  onRetry: (message) {
+    final outgoing = pending[message.id];
+    if (outgoing == null) return;
+    controller.updateStatus(message.id, MessageStatus.sending);
+    send(outgoing, message.id);
+  },
+  onReactionSelected: (message, emoji) {
+    // Optimistic: show it now. The server echo confirms it.
+    controller.toggleReaction(message.id, emoji, me.id);
+    socket.sink.add(jsonEncode(
+      {'type': 'react', 'id': message.id, 'emoji': emoji},
+    ));
+  },
+  onTypingChanged: (typing) => socket.sink.add(
+    jsonEncode({'type': 'typing', 'active': typing}),
+  ),
+)
+```
+
+When the user reacts, the reaction shows at once. The server then sends the
+same reaction back, and `setReaction` with `reacted: true` changes nothing,
+where `toggleReaction` would have removed it.
+
 ## Testing your chat
 
 Every interactive widget has a stable key (see
@@ -2656,6 +2941,27 @@ testWidgets('shows incoming messages', (tester) async {
 The same keys work in integration tests, Patrol and Appium (they become
 accessibility identifiers through `Semantics`).
 
+Entries of the message menu have keys too, so tests do not depend on the
+language: `chatx_menu_reply`, `chatx_menu_copy`, `chatx_menu_delete` and so
+on (see `ChatMessageAction.id`). Give your own entries an `id` to get the
+same:
+
+```dart
+await tester.longPress(find.byKey(const Key('chatx_bubble_m1')));
+await tester.pumpAndSettle();
+await tester.tap(find.byKey(const Key('chatx_menu_reply')));
+```
+
+Some tips:
+
+- Call `pumpAndSettle` after typing `@` before looking for mention
+  suggestions (`chatx_mention_<userId>`): they appear with an animation.
+- To fail a test on any layout overflow, for example at large text sizes,
+  collect errors with `FlutterError.onError` while pumping, or check
+  `tester.takeException()` afterwards.
+- The reactions under a message are `chatx_reactions_<id>`; tapping one
+  opens the list of who reacted (`chatx_reactions_sheet_<id>`).
+
 Test the `ChatController` without widgets: it is a plain `ChangeNotifier`.
 
 ## Performance
@@ -2664,7 +2970,8 @@ chatx is built for long conversations and fast streams:
 
 - **One bubble per update.** `update`, `updateStatus` and `appendText`
   rebuild only the affected bubble through `ChatController.watch`, not the
-  list.
+  list. Streamed tokens do not rebuild the input either, and an open search
+  does not run again for each token.
 - **Anchored list.** New messages and loaded history do not move the message
   the user is reading.
 - **Cheap appends.** Adding a message costs the same with 100 or 10,000
@@ -2676,8 +2983,15 @@ chatx is built for long conversations and fast streams:
   (`ResizeImage`), not at full resolution.
 - **Markdown cache.** Parsed messages are cached, so scrolling back does not
   parse again. The cache is shared by every chat and holds up to 512
-  message texts. Call `ChatText.clearCache()` when the user logs out to drop
-  them from memory.
+  message texts. Partial texts of a streaming answer are not cached. Call
+  `ChatText.clearCache()` when the user logs out to drop them from memory.
+- **Safe markdown.** Parsing takes time in proportion to the length of the
+  text, also for text written to be slow. Quotes, styles and links nest up
+  to 32 levels; deeper markers are shown as text. Texts longer than
+  `maxMarkdownLength` (100000 characters by default) are shown as plain
+  text.
+- **Streaming code.** While an answer streams, code blocks that are already
+  complete are not colored again for each token.
 
 Tips for your app:
 
@@ -2715,12 +3029,18 @@ Use `ChatText` to render the same markdown anywhere in your app.
 
 - Bubbles announce the author and time, and status icons have labels.
 - The typing indicator is a live region.
+- When another user's streamed answer ends, screen readers announce it once.
 - Interactive elements are at least 48×48 dp, including the reaction pill and
   RSVP, contact and bot buttons. The reaction pill reads out every reaction.
 - Automated tests check touch targets, labels and text contrast (WCAG AA) at
   normal and 200% text size.
 - Swipe actions are also available as screen reader custom actions.
 - Spoiler text is announced as a spoiler, never read aloud until revealed.
+- The message menu opens from the keyboard (Shift+F10, the context menu key,
+  Enter or Space), and its "Links" entry reaches every link of a message.
+- Hover buttons are 44×44.
+- The time, status and "edited" or "scheduled" labels under a bubble wrap to a
+  new line at large text sizes instead of overflowing.
 - Voice recording works with a screen reader: tap to start, tap to send.
 - Layouts adapt to large text sizes.
 - Animations stop when the system asks to reduce motion.
@@ -2733,6 +3053,8 @@ Use `ChatText` to render the same markdown anywhere in your app.
   `chatx_load_more_retry`, `chatx_image_<id>_<index>`, `chatx_viewer_close`,
   `chatx_voice_play_<id>`, `chatx_record_button`, `chatx_poll_<id>_<option>`,
   `chatx_link_preview`, `chatx_spoiler_<id>`, `chatx_mention_<userId>`,
+  `chatx_streaming_caret`,
+  `chatx_links_sheet`, `chatx_link_<index>`,
   `chatx_pinned_banner`, `chatx_selection_bar`, `chatx_selection_close`,
   `chatx_selection_action_<index>`, `chatx_search_field`,
   `chatx_search_older`, `chatx_search_newer`, `chatx_floating_date`,
@@ -2758,8 +3080,9 @@ Use `ChatText` to render the same markdown anywhere in your app.
   `chatx_call_back_<id>`, `chatx_role_<role>`, `chatx_attach_button`,
   `chatx_attachment_tray`, `chatx_remove_attachment_<id>`,
   `chatx_connection_banner`, `chatx_mentions_button`, `chatx_hover_<id>`,
-  `chatx_media_gallery`, `chatx_member_list`, `chatx_member_<id>` and
-  `chatx_user_profile`.
+  `chatx_media_gallery`, `chatx_member_list`, `chatx_member_<id>`,
+  `chatx_reactions_<id>`, `chatx_reactions_sheet_<id>`, `chatx_message_menu`,
+  `chatx_menu_<action id>` and `chatx_user_profile`.
 
 ## Security
 
@@ -2769,11 +3092,18 @@ Message text usually comes from other people, so chatx treats it as untrusted:
 - Only links allowed by `ChatLinkPolicy` are tappable. `javascript:`, `file:`,
   `intent:` and other schemes stay plain text.
 - A link whose label looks like a different address shows its real host,
-  as in `bank.com (evil.com)`.
+  as in `bank.com (evil.com)`. Hosts with non-ASCII letters are shown in
+  punycode (`mіbanco.com` with a Cyrillic `і` shows `xn--mbanco-pvf.com`),
+  and the label is isolated so bidi characters cannot reorder the host.
 - Bidirectional controls and invisible characters are removed from user
-  names, so a name cannot reorder or hide the text around it. Message bodies
-  are shown as sent; pass `textSanitizer: ChatTextSanitizer.strip` to clean
-  them too (on display only, the stored message is not changed).
+  names and link labels, so they cannot reorder or hide the text around
+  them.
+- Message bodies drop bidirectional overrides by default
+  (`ChatTextSanitizer.stripOverrides`), so `invoice\u202Efdp.exe` cannot read
+  as `invoiceexe.pdf`. Direction marks and isolates stay, because Arabic and
+  Hebrew text needs them. Pass `textSanitizer: ChatTextSanitizer.strip` to
+  remove every invisible control, or `ChatTextSanitizer.none` to show text as
+  sent. Only the display changes; the stored message does not.
 - `onCopyText` lets you handle every copy action, `inputMaxLength` caps the
   composer, and `ChatText.clearCache()` drops cached message text.
 - chatx stores nothing and makes no network requests, except loading avatar

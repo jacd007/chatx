@@ -352,6 +352,16 @@ class _Bubble extends StatelessWidget {
 
   ChatView get view => state.widget;
 
+  static const _activateKeys = [
+    SingleActivator(LogicalKeyboardKey.enter),
+    SingleActivator(LogicalKeyboardKey.numpadEnter),
+    SingleActivator(LogicalKeyboardKey.space),
+  ];
+  static const _menuKeys = [
+    SingleActivator(LogicalKeyboardKey.f10, shift: true),
+    SingleActivator(LogicalKeyboardKey.contextMenu),
+  ];
+
   bool _isJumbo(ChatMessage message) =>
       message is StickerMessage && message.deletedAt == null ||
       view.enableJumboEmoji &&
@@ -1023,14 +1033,34 @@ class _Bubble extends StatelessWidget {
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: Builder(
           builder: (anchor) => surface(
-            InkWell(
-              customBorder: shape,
-              onTap: () => state._handleTap(message, anchor),
-              onLongPress: () => state._handleLongPress(message, anchor),
-              onSecondaryTap: () => state._handleLongPress(message, anchor),
-              child: Padding(
-                padding: padding,
-                child: DefaultTextStyle.merge(style: textStyle, child: body),
+            Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              // Only for the bubble itself, not for buttons inside it.
+              onKeyEvent: (node, event) {
+                if (FocusManager.instance.primaryFocus?.parent != node) {
+                  return KeyEventResult.ignored;
+                }
+                final keyboard = HardwareKeyboard.instance;
+                if (_activateKeys.any((k) => k.accepts(event, keyboard))) {
+                  state._handleActivateKey(message, anchor);
+                  return KeyEventResult.handled;
+                }
+                if (_menuKeys.any((k) => k.accepts(event, keyboard))) {
+                  state._handleMenuKey(message, anchor);
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: InkWell(
+                customBorder: shape,
+                onTap: () => state._handleTap(message, anchor),
+                onLongPress: () => state._handleLongPress(message, anchor),
+                onSecondaryTap: () => state._handleLongPress(message, anchor),
+                child: Padding(
+                  padding: padding,
+                  child: DefaultTextStyle.merge(style: textStyle, child: body),
+                ),
               ),
             ),
           ),
@@ -1054,6 +1084,15 @@ class _Bubble extends StatelessWidget {
         ),
       );
     }
+    final caret = message.isStreaming
+        ? WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: _StreamingCaret(
+              key: const Key('chatx_streaming_caret'),
+              color: textColor,
+            ),
+          )
+        : null;
     if (view.ai.onTranslate != null) {
       return ValueListenableBuilder<Map<String, _Translation>>(
         valueListenable: state._translations,
@@ -1070,6 +1109,8 @@ class _Bubble extends StatelessWidget {
                 showTranslated ? translated : message.text,
                 textStyle,
                 theme,
+                streaming: !showTranslated && message.isStreaming,
+                trailing: showTranslated ? null : caret,
               ),
               if (translation != null)
                 _TranslationBar(
@@ -1092,13 +1133,28 @@ class _Bubble extends StatelessWidget {
       message.text,
       textStyle,
       theme,
-      trailing: message.isStreaming
-          ? WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: _StreamingCaret(color: textColor),
-            )
-          : null,
+      streaming: message.isStreaming,
+      trailing: caret,
     );
+  }
+
+  // Users whose `@Name` is shown as a mention. Mentions of the current
+  // user are highlighted even when the user is not in the list of people
+  // others can mention. When the message lists its mentioned IDs, only
+  // those users count, so a look-alike name cannot fake a mention.
+  List<ChatUser> _mentionable(ChatView view) {
+    final users = [
+      ...view.mentionableUsers,
+      if (!view.mentionableUsers.any((u) => u.id == view.currentUser.id))
+        view.currentUser,
+    ];
+    final message = details.message;
+    final ids = message is TextMessage ? message.mentionIds : null;
+    if (ids == null) return users;
+    return [
+      for (final user in users)
+        if (ids.contains(user.id)) user,
+    ];
   }
 
   /// Markdown text with links, mentions and search highlights.
@@ -1107,8 +1163,9 @@ class _Bubble extends StatelessWidget {
     TextStyle textStyle,
     ChatThemeData theme, {
     InlineSpan? trailing,
+    bool streaming = false,
   }) {
-    final shown = view.textSanitizer?.call(text) ?? text;
+    final shown = view.textSanitizer(text);
     final filtered = view.moderation.wordFilter?.apply(shown) ?? shown;
     Widget build(String? query) => ChatText(
           filtered,
@@ -1119,14 +1176,12 @@ class _Bubble extends StatelessWidget {
           onLinkTap: view.onLinkTap,
           linkPolicy: view.linkPolicy,
           enableMarkdown: view.enableMarkdown,
+          maxMarkdownLength: view.maxMarkdownLength,
+          isStreaming: streaming,
           trailing: trailing,
           // Mentions of the current user are highlighted even when the
           // user is not in the list of people others can mention.
-          mentionableUsers: [
-            ...view.mentionableUsers,
-            if (!view.mentionableUsers.any((u) => u.id == view.currentUser.id))
-              view.currentUser,
-          ],
+          mentionableUsers: _mentionable(view),
           onMentionTap: view.onMentionTap,
           currentUserId: view.currentUser.id,
           highlight: query,
@@ -1488,12 +1543,14 @@ class _Footer extends StatelessWidget {
         children: [
           Icon(Icons.schedule_send_rounded, size: 13, color: color),
           const SizedBox(width: 4),
-          Text(
-            l10n.scheduledFor(
-              '${MaterialLocalizations.of(context).formatShortMonthDay(scheduledFor.toLocal())}'
-              ' ${_clock(context, scheduledFor)}',
+          Flexible(
+            child: Text(
+              l10n.scheduledFor(
+                '${MaterialLocalizations.of(context).formatShortMonthDay(scheduledFor.toLocal())}'
+                ' ${_clock(context, scheduledFor)}',
+              ),
+              style: textStyle,
             ),
-            style: textStyle,
           ),
         ],
       );
@@ -1516,8 +1573,11 @@ class _Footer extends StatelessWidget {
     }
 
     final saved = this.saved;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    // A Wrap, not a Row: with large text on a narrow screen the parts move
+    // to a new line instead of overflowing.
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.end,
       children: [
         if (saved != null)
           ValueListenableBuilder<Set<String>>(

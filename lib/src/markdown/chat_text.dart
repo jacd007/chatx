@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import '../l10n/chat_localizations.dart';
 import '../material.dart';
 import '../models/chat_user.dart';
+import '../utils/chat_text_sanitizer.dart';
+import '../utils/punycode.dart';
 import 'chat_link_policy.dart';
 import 'markdown_parser.dart';
 import 'syntax_highlighter.dart';
@@ -48,6 +50,8 @@ class ChatText extends StatefulWidget {
     this.linkPolicy = const ChatLinkPolicy(),
     this.trailing,
     this.enableMarkdown = true,
+    this.maxMarkdownLength = MarkdownParser.defaultMaxLength,
+    this.isStreaming = false,
     this.mentionableUsers = const [],
     this.onMentionTap,
     this.mentionStyle,
@@ -87,6 +91,16 @@ class ChatText extends StatefulWidget {
 
   /// When `false`, [text] is shown verbatim (links are still detected).
   final bool enableMarkdown;
+
+  /// Longest [text], in UTF-16 code units, whose markdown is rendered.
+  /// Longer texts are shown as plain text. Defaults to 100000.
+  final int maxMarkdownLength;
+
+  /// Whether [text] is still growing, as in a streamed answer.
+  ///
+  /// Each partial text is shown only once, so it is not kept in the cache of
+  /// parsed texts (see [clearCache]), where it would push out real messages.
+  final bool isStreaming;
 
   /// Users that can be mentioned. `@Name` (case-insensitive) is styled as a
   /// mention when it matches one of their names.
@@ -133,7 +147,10 @@ class _ChatTextState extends State<ChatText> {
   void didUpdateWidget(ChatText oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.text != widget.text ||
-        oldWidget.enableMarkdown != widget.enableMarkdown) {
+        oldWidget.enableMarkdown != widget.enableMarkdown ||
+        oldWidget.maxMarkdownLength != widget.maxMarkdownLength ||
+        // The finished text goes into the cache.
+        oldWidget.isStreaming != widget.isStreaming) {
       _blocks = null;
       if (oldWidget.text != widget.text) _spoilersRevealed = false;
     }
@@ -153,7 +170,13 @@ class _ChatTextState extends State<ChatText> {
   }
 
   List<MdBlock> _parse() {
-    if (widget.enableMarkdown) return MarkdownParser.parseCached(widget.text);
+    if (widget.enableMarkdown) {
+      return MarkdownParser.parseCached(
+        widget.text,
+        maxLength: widget.maxMarkdownLength,
+        store: !widget.isStreaming,
+      );
+    }
     return [MdParagraph(_linksOnly(widget.text))];
   }
 
@@ -172,6 +195,18 @@ class _ChatTextState extends State<ChatText> {
     }
     return _mergeText(nodes);
   }
+
+  static List<MdInline> _sanitizeLabel(List<MdInline> nodes) => [
+        for (final node in nodes)
+          switch (node) {
+            MdText(:final text) => MdText(ChatTextSanitizer.strip(text)),
+            MdCode(:final code) => MdCode(ChatTextSanitizer.strip(code)),
+            MdStyled(:final style, :final children) =>
+              MdStyled(style, _sanitizeLabel(children)),
+            MdLink(:final target, :final children) =>
+              MdLink(target, _sanitizeLabel(children)),
+          },
+      ];
 
   static String _plain(MdInline node) => switch (node) {
         MdText(:final text) => text,
@@ -458,7 +493,10 @@ class _ChatTextState extends State<ChatText> {
         return TextSpan(children: [
           for (final child in children) _inline(child, style, link),
         ]);
-      case MdLink(:final target, :final children):
+      case MdLink(:final target, children: final rawChildren):
+        // Invisible and bidi characters in a label could disguise it, or
+        // reorder the real host shown after it.
+        final children = _sanitizeLabel(rawChildren);
         final policy = widget.linkPolicy;
         final uri = policy.resolve(target);
         if (uri == null) {
@@ -484,10 +522,25 @@ class _ChatTextState extends State<ChatText> {
           style: style.link,
           mouseCursor: label.cursor,
           children: [
+            // The label is isolated, so its direction cannot move the host.
+            if (reveal)
+              TextSpan(
+                text: '\u2068',
+                recognizer: recognizer,
+                mouseCursor: label.cursor,
+              ),
             for (final child in children) _inline(child, style, label),
             if (reveal)
               TextSpan(
-                text: ' (${uri.host})',
+                text: '\u2069',
+                recognizer: recognizer,
+                mouseCursor: label.cursor,
+              ),
+            if (reveal)
+              TextSpan(
+                // Non-ASCII labels are shown as `xn--…`, so a host that
+                // imitates another one with look-alike letters stands out.
+                text: ' (\u2066${Punycode.toAsciiHost(uri.host)}\u2069)',
                 style: TextStyle(
                   color: style.link.color?.withValues(alpha: 0.75),
                 ),
@@ -515,6 +568,8 @@ class _LinkSpan extends TextSpan {
 
   /// Opens the link, or `null` when the link is not tappable.
   final TapGestureRecognizer? link;
+
+  static final RegExp _isolates = RegExp('[\u2066-\u2069]');
 
   @override
   void computeSemanticsInformation(
@@ -544,7 +599,8 @@ class _LinkSpan extends TextSpan {
       );
       return;
     }
-    final label = text.toString();
+    // Isolates only order the text; they are not read out.
+    final label = text.toString().replaceAll(_isolates, '');
     final effectiveLocale = locale ?? inheritedLocale;
     collector.add(
       InlineSpanSemanticsInformation(
@@ -741,6 +797,30 @@ class _CodeBlockState extends State<_CodeBlock> {
   bool _copied = false;
   Timer? _reset;
 
+  // Highlighted spans of the last build. While an answer streams, every
+  // token rebuilds the message, but finished code blocks keep their code.
+  List<TextSpan>? _spans;
+  String? _spansCode;
+  String? _spansLanguage;
+  SyntaxPalette? _spansPalette;
+
+  List<TextSpan> _highlighted(String? language, SyntaxPalette palette) {
+    if (_spans == null ||
+        _spansCode != widget.code ||
+        _spansLanguage != language ||
+        _spansPalette != palette) {
+      _spans = SyntaxHighlighter.highlight(
+        widget.code,
+        language: language,
+        palette: palette,
+      );
+      _spansCode = widget.code;
+      _spansLanguage = language;
+      _spansPalette = palette;
+    }
+    return _spans!;
+  }
+
   @override
   void dispose() {
     _reset?.cancel();
@@ -832,11 +912,7 @@ class _CodeBlockState extends State<_CodeBlock> {
               TextSpan(
                 style: widget.style,
                 children: [
-                  ...SyntaxHighlighter.highlight(
-                    widget.code,
-                    language: label,
-                    palette: palette,
-                  ),
+                  ..._highlighted(label, palette),
                   if (widget.trailing != null) widget.trailing!,
                 ],
               ),

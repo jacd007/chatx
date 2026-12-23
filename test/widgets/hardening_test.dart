@@ -346,22 +346,30 @@ void main() {
       }
     });
 
-    testWidgets('previews are shown as sent without it', (tester) async {
+    testWidgets('previews drop overrides by default', (tester) async {
       await pumpPreviews(tester);
       for (final key in [
         'chatx_quote_2',
         'chatx_pinned_banner',
         'chatx_reply_banner',
       ]) {
-        expect(textIn(tester, key), contains(rlo), reason: key);
+        expect(textIn(tester, key), isNot(contains(rlo)), reason: key);
       }
     });
 
-    testWidgets('text is shown as sent without it', (tester) async {
+    testWidgets('text drops overrides by default', (tester) async {
       const spoof = 'invoice${rlo}fdp.exe';
       controller.insert(
           TextMessage(id: '1', author: ana, createdAt: ago(1), text: spoof));
       await pump(tester);
+      expect(shownText(tester), contains('invoicefdp.exe'));
+    });
+
+    testWidgets('none shows text as sent', (tester) async {
+      const spoof = 'invoice${rlo}fdp.exe';
+      controller.insert(
+          TextMessage(id: '1', author: ana, createdAt: ago(1), text: spoof));
+      await pump(tester, textSanitizer: ChatTextSanitizer.none);
       expect(shownText(tester), contains(rlo));
     });
   });

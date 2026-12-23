@@ -150,6 +150,34 @@ sealed class ChatMessage {
         ),
       );
 
+  /// Returns a copy of this message, of the same type, with another [id].
+  ///
+  /// `ChatController.replaceId` uses it when the server assigns the final
+  /// ID of a message sent with a temporary one.
+  ChatMessage withId(String id) {
+    final message = this;
+    return switch (message) {
+      TextMessage() => message.copyWith(id: id),
+      SystemMessage() => message.copyWith(id: id),
+      CustomMessage() => message.copyWith(id: id),
+      ImageMessage() => message.copyWith(id: id),
+      FileMessage() => message.copyWith(id: id),
+      VoiceMessage() => message.copyWith(id: id),
+      VideoMessage() => message.copyWith(id: id),
+      PollMessage() => message.copyWith(id: id),
+      CountdownMessage() => message.copyWith(id: id),
+      SurveyMessage() => message.copyWith(id: id),
+      LocationMessage() => message.copyWith(id: id),
+      EventMessage() => message.copyWith(id: id),
+      ContactMessage() => message.copyWith(id: id),
+      ChecklistMessage() => message.copyWith(id: id),
+      ProductMessage() => message.copyWith(id: id),
+      PaymentMessage() => message.copyWith(id: id),
+      CallMessage() => message.copyWith(id: id),
+      StickerMessage() => message.copyWith(id: id),
+    };
+  }
+
   /// Returns a copy of this message with [status] replaced.
   ChatMessage withStatus(MessageStatus? status) =>
       copyWithMeta(status: status, clearStatus: status == null);
@@ -323,6 +351,7 @@ final class TextMessage extends ChatMessage {
     this.toolCalls = const [],
     this.sources = const [],
     this.versions = const [],
+    this.mentionIds,
   });
 
   /// Message body. Supports **bold**, _italic_, ~~strike~~, `code`, fenced
@@ -374,6 +403,15 @@ final class TextMessage extends ChatMessage {
   /// records them for you.
   final List<ChatAnswerVersion> versions;
 
+  /// IDs of the users this message mentions, from
+  /// `OutgoingText.mentions`.
+  ///
+  /// When set, only `@Name` texts of these users are shown as mentions, so
+  /// someone who renames themselves after another user cannot fake a
+  /// mention of them. When `null`, every `@Name` that matches a mentionable
+  /// user is shown as a mention.
+  final List<String>? mentionIds;
+
   /// Returns a copy of this message with the given fields replaced.
   TextMessage copyWith({
     String? id,
@@ -393,10 +431,12 @@ final class TextMessage extends ChatMessage {
     List<ChatToolCall>? toolCalls,
     List<ChatSource>? sources,
     List<ChatAnswerVersion>? versions,
+    List<String>? mentionIds,
     bool clearEditedAt = false,
     bool clearLinkPreview = false,
     bool clearFeedback = false,
     bool clearReasoning = false,
+    bool clearMentionIds = false,
   }) {
     final m = meta ?? this.meta;
     return TextMessage(
@@ -426,6 +466,7 @@ final class TextMessage extends ChatMessage {
       toolCalls: toolCalls ?? this.toolCalls,
       sources: sources ?? this.sources,
       versions: versions ?? this.versions,
+      mentionIds: clearMentionIds ? null : mentionIds ?? this.mentionIds,
     );
   }
 
@@ -449,7 +490,8 @@ final class TextMessage extends ChatMessage {
           other.reasoning == reasoning &&
           listEquals(other.toolCalls, toolCalls) &&
           listEquals(other.sources, sources) &&
-          listEquals(other.versions, versions);
+          listEquals(other.versions, versions) &&
+          listEquals(other.mentionIds, mentionIds);
 
   @override
   int get hashCode => Object.hashAll([
@@ -467,6 +509,7 @@ final class TextMessage extends ChatMessage {
         Object.hashAll(toolCalls),
         Object.hashAll(sources),
         Object.hashAll(versions),
+        mentionIds == null ? null : Object.hashAll(mentionIds!),
       ]);
 
   @override

@@ -528,7 +528,9 @@ class _MenuItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final error = Theme.of(context).colorScheme.error;
     final color = action.isDestructive ? error : null;
+    final id = action.id;
     return InkWell(
+      key: id == null ? null : Key('chatx_menu_$id'),
       onTap: onTap,
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: dense ? 48 : 56),

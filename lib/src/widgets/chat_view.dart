@@ -27,8 +27,10 @@ import '../models/message_status.dart';
 import '../models/voice_playback.dart';
 import '../theme/chat_bubble_border.dart';
 import '../theme/chat_theme.dart';
+import '../utils/chat_text_sanitizer.dart';
 import '../utils/display_name.dart';
 import '../utils/emoji.dart';
+import '../utils/punycode.dart';
 import 'chat_avatar.dart';
 import 'chat_builders.dart';
 import 'chat_header.dart';
@@ -93,6 +95,7 @@ class ChatView extends StatefulWidget {
     required this.onSend,
     this.sendFeatures = const {},
     this.onDeleteMessage,
+    this.confirmDelete,
     this.onReactionSelected,
     this.reactionEmojis = defaultReactionEmojis,
     this.onLoadMore,
@@ -120,7 +123,8 @@ class ChatView extends StatefulWidget {
     this.showUserNames = true,
     this.showDateSeparators = true,
     this.enableMarkdown = true,
-    this.textSanitizer,
+    this.maxMarkdownLength = 100000,
+    String Function(String text)? textSanitizer,
     this.enableJumboEmoji = true,
     this.groupingInterval = const Duration(minutes: 5),
     this.inputEnabled = true,
@@ -148,7 +152,7 @@ class ChatView extends StatefulWidget {
     this.moderation = const ChatModerationOptions(),
     this.media = const ChatMediaOptions(),
     this.contentCallbacks = const ChatContentCallbacks(),
-  });
+  }) : textSanitizer = textSanitizer ?? ChatTextSanitizer.stripOverrides;
 
   /// Reactions offered in the message menu by default.
   static const List<String> defaultReactionEmojis = [
@@ -183,6 +187,16 @@ class ChatView extends StatefulWidget {
   /// Called when the user chooses "Delete". When set, the menu offers it on
   /// the current user's messages.
   final ValueChanged<ChatMessage>? onDeleteMessage;
+
+  /// Asked before [onDeleteMessage] and
+  /// `ChatModerationOptions.onDeleteForEveryone` run, with `forEveryone`
+  /// telling which one. Return `true` to delete.
+  ///
+  /// chatx has no dialog of its own: show yours here. Deleting for
+  /// everyone cannot be undone, so confirming it is recommended. A
+  /// selection of messages is asked about once, with its first message.
+  /// When `null`, messages are deleted right away.
+  final ChatDeleteConfirmation? confirmDelete;
 
   /// Called when the user picks a reaction in the menu or taps a reaction
   /// chip. When set, the menu shows [reactionEmojis] and chips are tappable.
@@ -292,15 +306,25 @@ class ChatView extends StatefulWidget {
   /// Whether to render markdown in [TextMessage]s. Links are always detected.
   final bool enableMarkdown;
 
+  /// Longest text, in UTF-16 code units, whose markdown is rendered. Longer
+  /// texts are shown as plain text, so a huge message stays cheap to lay
+  /// out. The default, 100000, fits the longest AI answers.
+  final int maxMarkdownLength;
+
   /// Transforms the text of messages and captions before it is shown, for
-  /// example `textSanitizer: ChatTextSanitizer.strip` to remove bidi
-  /// overrides and zero-width characters that can disguise links and file
-  /// names.
+  /// example to remove characters that can disguise links and file names.
+  ///
+  /// Defaults to [ChatTextSanitizer.stripOverrides], which removes the
+  /// bidirectional overrides that make `invoice\u202Efdp.exe` read as
+  /// `invoiceexe.pdf`, and keeps the marks Arabic and Hebrew need. Pass
+  /// [ChatTextSanitizer.strip] to also remove zero-width characters and
+  /// isolates.
   ///
   /// It only changes what is displayed: the messages in [controller], and
-  /// what the user copies, stay as they are. When `null`, text is shown as
-  /// sent.
-  final String Function(String text)? textSanitizer;
+  /// what the user copies, stay as they are. `null` means the default, so a
+  /// wrapper that forwards an optional value keeps the protection; to show
+  /// text exactly as sent, pass [ChatTextSanitizer.none].
+  final String Function(String text) textSanitizer;
 
   /// Whether messages with only one to three emoji are shown large, without
   /// a bubble.
@@ -458,6 +482,10 @@ class _ChatViewState extends State<ChatView> {
   bool _loadingMore = false;
   bool _hasMore = true;
   bool _loadFailed = false;
+  // Increments when paging restarts, so a page requested for a previous
+  // controller or conversation does not change the state of this one.
+  int _loadGeneration = 0;
+  int _conversationRevision = 0;
 
   StreamSubscription<ChatScrollRequest>? _scrollRequests;
   final ValueNotifier<DateTime?> _floatingDate = ValueNotifier(null);
@@ -465,6 +493,8 @@ class _ChatViewState extends State<ChatView> {
   bool _userScrolling = false;
   final GlobalKey _listKey = GlobalKey();
   final ValueNotifier<_MentionQuery?> _mentionQuery = ValueNotifier(null);
+  // Users picked from the mention suggestions for the current draft.
+  final List<ChatUser> _pickedMentions = [];
   final ValueNotifier<Map<String, _Translation>> _translations =
       ValueNotifier(const {});
   Duration? _slowRemaining;
@@ -601,8 +631,7 @@ class _ChatViewState extends State<ChatView> {
       _attachController(widget.controller);
       _anchorId = null;
       _resetKnownMessages();
-      _hasMore = true;
-      _loadFailed = false;
+      _restartPaging();
     }
     if (oldWidget.scrollController != widget.scrollController) {
       (oldWidget.scrollController ?? _ownScrollController)
@@ -616,6 +645,7 @@ class _ChatViewState extends State<ChatView> {
     }
     // Rebuilding the entries walks every message: only do it when a setting
     // they depend on changed, not on every rebuild of the parent.
+    if (oldWidget.currentUser.id != widget.currentUser.id) _onNewestChanged();
     if (oldWidget.controller != widget.controller ||
         _entrySettingsChanged(oldWidget)) {
       _builtRevision = -1;
@@ -655,6 +685,7 @@ class _ChatViewState extends State<ChatView> {
     _translations.dispose();
     _versionIndex.dispose();
     _pendingMentions.dispose();
+    _streamingId.dispose();
     _slowTimer?.cancel();
     super.dispose();
   }
@@ -674,14 +705,81 @@ class _ChatViewState extends State<ChatView> {
     onSendQueued(queued);
   }
 
+  // The ID of the newest message while another user streams it, for the
+  // stop button. Follows that message without rebuilding for each token.
+  final ValueNotifier<String?> _streamingId = ValueNotifier(null);
+  ValueListenable<ChatMessage>? _newestWatch;
+
+  void _watchNewest() {
+    final messages = widget.controller.messages;
+    final newest = messages.isEmpty ? null : messages.last;
+    final watched = _newestWatch;
+    if (watched == null || newest == null || watched.value.id != newest.id) {
+      watched?.removeListener(_onNewestChanged);
+      final watch = newest == null ? null : widget.controller.watch(newest.id);
+      watch?.addListener(_onNewestChanged);
+      _newestWatch = watch;
+    }
+    _onNewestChanged();
+  }
+
+  void _unwatchNewest() {
+    _newestWatch?.removeListener(_onNewestChanged);
+    _newestWatch = null;
+  }
+
+  void _onNewestChanged() {
+    final latest = _newestWatch?.value;
+    _streamingId.value =
+        latest is TextMessage && latest.isStreaming && !_isOutgoing(latest)
+            ? latest.id
+            : null;
+  }
+
+  // Messages from other users being streamed, to announce once when each
+  // one ends. Never announced per token.
+  final Set<String> _streamingFromOthers = {};
+
+  void _onContentChanged() {
+    final id = widget.controller.lastContentChangeId;
+    if (id == null) {
+      // Several messages changed at once: check the ones being streamed.
+      for (final streamingId in _streamingFromOthers.toList()) {
+        final message = widget.controller.messageById(streamingId);
+        if (message != null) _trackStream(message);
+      }
+      return;
+    }
+    final message = widget.controller.messageById(id);
+    if (message != null) _trackStream(message);
+  }
+
+  void _trackStream(ChatMessage message) {
+    if (message is! TextMessage || _isOutgoing(message)) return;
+    if (message.isStreaming) {
+      _streamingFromOthers.add(message.id);
+    } else if (_streamingFromOthers.remove(message.id) && mounted) {
+      final l10n = _l10n;
+      // sendAnnouncement needs Flutter 3.35; chatx still supports 3.27.
+      // ignore: deprecated_member_use
+      SemanticsService.announce(
+        l10n.answerComplete(message.author.displayName ?? l10n.someone),
+        Directionality.of(context),
+      );
+    }
+  }
+
   void _attachController(ChatController controller) {
+    _conversationRevision = controller.conversationRevision;
     controller
       ..addListener(_onMessagesChanged)
+      ..contentChanges.addListener(_onContentChanged)
       ..selectedIds.addListener(_onSelectionChanged);
     controller.composer
       ..editing.addListener(_onEditingChanged)
       ..replyingTo.addListener(_onReplyingChanged)
       ..draft.addListener(_onDraftChanged);
+    _watchNewest();
     _scrollRequests = controller.scrollRequests.listen(
       (request) => _scrollToMessage(
         request.messageId,
@@ -691,13 +789,16 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _detachController(ChatController controller) {
+    _streamingFromOthers.clear();
     controller
       ..removeListener(_onMessagesChanged)
+      ..contentChanges.removeListener(_onContentChanged)
       ..selectedIds.removeListener(_onSelectionChanged);
     controller.composer
       ..editing.removeListener(_onEditingChanged)
       ..replyingTo.removeListener(_onReplyingChanged)
       ..draft.removeListener(_onDraftChanged);
+    _unwatchNewest();
     _scrollRequests?.cancel();
     _scrollRequests = null;
   }
@@ -766,6 +867,10 @@ class _ChatViewState extends State<ChatView> {
   bool get _isAwayFromBottom => _distanceFromBottom > _scrollButtonOffset;
 
   void _onMessagesChanged() {
+    if (widget.controller.conversationRevision != _conversationRevision) {
+      _conversationRevision = widget.controller.conversationRevision;
+      _restartPaging();
+    }
     final messages = widget.controller.messages;
     final hadMessages = _knownIds.isNotEmpty;
 
@@ -774,6 +879,13 @@ class _ChatViewState extends State<ChatView> {
     for (var i = messages.length - 1; i >= 0; i--) {
       final message = messages[i];
       if (message.id == _newestId || _knownIds.contains(message.id)) break;
+      // A message whose ID was replaced is not new.
+      final previous = widget.controller.previousIdOf(message.id);
+      if (previous != null &&
+          (previous == _newestId || _knownIds.contains(previous))) {
+        _knownIds.add(message.id);
+        break;
+      }
       arrived.add(message);
     }
 
@@ -796,7 +908,9 @@ class _ChatViewState extends State<ChatView> {
     }
 
     _knownIds.addAll(arrived.map((m) => m.id));
+    arrived.forEach(_trackStream);
     _newestId = messages.isEmpty ? null : messages.last.id;
+    _watchNewest();
     setState(_rebuildEntries);
     _scheduleLoadMoreCheck();
   }
@@ -1011,15 +1125,26 @@ class _ChatViewState extends State<ChatView> {
     return false;
   }
 
+  // Forgets the paging state of the previous controller or conversation and
+  // checks whether the new one needs older messages.
+  void _restartPaging() {
+    _loadGeneration++;
+    _loadingMore = false;
+    _hasMore = true;
+    _loadFailed = false;
+    _scheduleLoadMoreCheck();
+  }
+
   Future<void> _loadMore() async {
     final onLoadMore = widget.onLoadMore;
     if (onLoadMore == null || _loadingMore || !_hasMore || _loadFailed) {
       return;
     }
+    final generation = _loadGeneration;
     setState(() => _loadingMore = true);
     try {
       final hasMore = await onLoadMore();
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loadingMore = false;
         _hasMore = hasMore;
@@ -1034,7 +1159,7 @@ class _ChatViewState extends State<ChatView> {
           context: ErrorDescription('while loading older messages'),
         ),
       );
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loadingMore = false;
         _loadFailed = true;
@@ -1155,6 +1280,7 @@ class _ChatViewState extends State<ChatView> {
       replyTo: replyTo,
       linkPreview: _composerPreviewFor(text),
       linkPreviewDismissed: _composerLinkDismissedFor(text),
+      mentions: _takeMentions(text),
     ));
     _dismissedComposerLink = null;
     _composerLinkTimer?.cancel();
@@ -1344,6 +1470,7 @@ class _ChatViewState extends State<ChatView> {
       scheduledFor: at,
       linkPreview: _composerPreviewFor(text),
       linkPreviewDismissed: _composerLinkDismissedFor(text),
+      mentions: _takeMentions(text),
     ));
     widget.controller.composer.cancelReply();
     _textController.clear();
@@ -1364,6 +1491,15 @@ class _ChatViewState extends State<ChatView> {
     }
   }
 
+  // The links a user can open from the menu, or `null` when there are none
+  // or nothing would open them.
+  List<(String, Uri)>? _linksOf(ChatMessage message) {
+    if (message is! TextMessage || widget.onLinkTap == null) return null;
+    final text = widget.textSanitizer(message.text);
+    final links = allowedLinks(text, widget.linkPolicy);
+    return links.isEmpty ? null : links;
+  }
+
   List<ChatMessageAction> _defaultActions(ChatMessage message) {
     final l10n = _l10n;
     final mine = _isOutgoing(message);
@@ -1373,12 +1509,14 @@ class _ChatViewState extends State<ChatView> {
       return [
         if (_canSendScheduledNow)
           ChatMessageAction(
+            id: 'send_now',
             label: l10n.sendNow,
             icon: Icons.send_rounded,
             onSelected: _sendScheduledNow,
           ),
         if (message is TextMessage && _canEdit)
           ChatMessageAction(
+            id: 'edit',
             label: l10n.edit,
             icon: Icons.edit_outlined,
             onSelected: (m) =>
@@ -1386,10 +1524,11 @@ class _ChatViewState extends State<ChatView> {
           ),
         if (widget.onDeleteMessage != null)
           ChatMessageAction(
+            id: 'delete',
             label: l10n.delete,
             icon: Icons.delete_outline_rounded,
             isDestructive: true,
-            onSelected: widget.onDeleteMessage!,
+            onSelected: _confirmed(widget.onDeleteMessage!, everyone: false),
           ),
       ];
     }
@@ -1397,24 +1536,40 @@ class _ChatViewState extends State<ChatView> {
     return [
       if (!streaming)
         ChatMessageAction(
+          id: 'reply',
           label: l10n.reply,
           icon: Icons.reply_rounded,
           onSelected: _startReply,
         ),
       if (message is TextMessage)
         ChatMessageAction.copyText(
+          id: 'copy',
           label: l10n.copy,
           icon: Icons.copy_rounded,
           onCopy: widget.onCopyText,
         ),
+      if (_linksOf(message) case final links? when !streaming)
+        ChatMessageAction(
+          id: 'links',
+          label: l10n.links,
+          icon: Icons.link_rounded,
+          onSelected: (_) => _showLinks(
+            context,
+            links,
+            l10n,
+            onLinkTap: widget.onLinkTap!,
+          ),
+        ),
       if (message is TextMessage && !streaming && widget.ai.onTranslate != null)
         ChatMessageAction(
+          id: 'translate',
           label: l10n.translate,
           icon: Icons.translate_rounded,
           onSelected: (m) => _translate(m as TextMessage),
         ),
       if (mine && !streaming && message is TextMessage && _canEdit)
         ChatMessageAction(
+          id: 'edit',
           label: l10n.edit,
           icon: Icons.edit_outlined,
           onSelected: (m) =>
@@ -1423,23 +1578,27 @@ class _ChatViewState extends State<ChatView> {
       if (widget.onPinMessage != null)
         widget.controller.isPinned(message.id)
             ? ChatMessageAction(
+                id: 'unpin',
                 label: l10n.unpin,
                 icon: Icons.push_pin_rounded,
                 onSelected: (m) => widget.onPinMessage!(m, false),
               )
             : ChatMessageAction(
+                id: 'pin',
                 label: l10n.pin,
                 icon: Icons.push_pin_outlined,
                 onSelected: (m) => widget.onPinMessage!(m, true),
               ),
       if (widget.onForwardMessages != null && !streaming)
         ChatMessageAction(
+          id: 'forward',
           label: l10n.forward,
           icon: Icons.shortcut_rounded,
           onSelected: (m) => widget.onForwardMessages!([m]),
         ),
       if (mine && widget.showReadReceipts && message.receipts.isNotEmpty)
         ChatMessageAction(
+          id: 'info',
           label: l10n.messageInfo,
           icon: Icons.info_outline_rounded,
           onSelected: (m) => _showMessageInfo(
@@ -1451,6 +1610,7 @@ class _ChatViewState extends State<ChatView> {
         ),
       if (widget.onSaveMessage != null)
         ChatMessageAction(
+          id: saved ? 'unsave' : 'save',
           label: saved ? l10n.unsave : l10n.save,
           icon: saved
               ? Icons.bookmark_remove_outlined
@@ -1459,12 +1619,14 @@ class _ChatViewState extends State<ChatView> {
         ),
       if (widget.enableSelection)
         ChatMessageAction(
+          id: 'select',
           label: l10n.select,
           icon: Icons.check_circle_outline_rounded,
           onSelected: (m) => widget.controller.toggleSelection(m.id),
         ),
       if (!mine && widget.moderation.onReportMessage != null)
         ChatMessageAction(
+          id: 'report',
           label: l10n.report,
           icon: Icons.flag_outlined,
           isDestructive: true,
@@ -1472,6 +1634,7 @@ class _ChatViewState extends State<ChatView> {
         ),
       if (!mine && widget.moderation.onBlockUser != null)
         ChatMessageAction(
+          id: 'block',
           label: l10n.block(message.author.displayName ?? l10n.someone),
           icon: Icons.block_rounded,
           isDestructive: true,
@@ -1479,19 +1642,37 @@ class _ChatViewState extends State<ChatView> {
         ),
       if (mine && widget.onDeleteMessage != null)
         ChatMessageAction(
+          id: 'delete',
           label: l10n.delete,
           icon: Icons.delete_outline_rounded,
           isDestructive: true,
-          onSelected: widget.onDeleteMessage!,
+          onSelected: _confirmed(widget.onDeleteMessage!, everyone: false),
         ),
       if (mine && widget.moderation.onDeleteForEveryone != null)
         ChatMessageAction(
+          id: 'delete_for_everyone',
           label: l10n.deleteForEveryone,
           icon: Icons.delete_forever_outlined,
           isDestructive: true,
-          onSelected: widget.moderation.onDeleteForEveryone!,
+          onSelected: _confirmed(
+            widget.moderation.onDeleteForEveryone!,
+            everyone: true,
+          ),
         ),
     ];
+  }
+
+  // Runs [delete] after ChatView.confirmDelete agrees, if it is set.
+  ValueChanged<ChatMessage> _confirmed(
+    ValueChanged<ChatMessage> delete, {
+    required bool everyone,
+  }) {
+    final confirm = widget.confirmDelete;
+    if (confirm == null) return delete;
+    return (message) async {
+      final ok = await confirm(context, message, forEveryone: everyone);
+      if (ok && mounted) delete(message);
+    };
   }
 
   Future<void> _handleLongPress(ChatMessage message, BuildContext anchor) {
@@ -1535,6 +1716,33 @@ class _ChatViewState extends State<ChatView> {
       unawaited(_openMenu(message, anchor));
     } else {
       widget.onMessageTap?.call(message);
+    }
+  }
+
+  // Keyboard: Shift+F10 or the context menu key on a focused bubble do what
+  // a long press does, and open the menu when the menu opens on tap.
+  void _handleMenuKey(ChatMessage message, BuildContext anchor) {
+    if (widget.messageMenuTrigger == ChatMessageMenuTrigger.tap &&
+        !widget.controller.isSelecting) {
+      unawaited(_openMenu(message, anchor));
+    } else {
+      unawaited(_handleLongPress(message, anchor));
+    }
+  }
+
+  // Keyboard: Enter or Space on a focused bubble do what a tap does, or open
+  // the menu when a tap would do nothing.
+  void _handleActivateKey(ChatMessage message, BuildContext anchor) {
+    final tapDoesSomething = widget.controller.isSelecting ||
+        widget.messageMenuTrigger == ChatMessageMenuTrigger.tap ||
+        widget.onMessageTap != null ||
+        message is FileMessage && widget.media.onFileTap != null ||
+        message is LocationMessage &&
+            widget.contentCallbacks.onLocationTap != null;
+    if (tapDoesSomething) {
+      _handleTap(message, anchor);
+    } else {
+      _handleMenuKey(message, anchor);
     }
   }
 
@@ -1586,16 +1794,13 @@ class _ChatViewState extends State<ChatView> {
     final l10n = _l10n;
     final editing = _editingMessage != null;
 
-    final messages = widget.controller.messages;
-    final newest = messages.isEmpty ? null : messages.last;
     final slowLeft = _slowRemaining;
     final slowed = slowLeft != null;
 
-    Widget buildInput(ChatMessage? latest) {
-      final generating = latest is TextMessage &&
-          latest.isStreaming &&
-          !_isOutgoing(latest) &&
-          widget.ai.onStopGenerating != null;
+    // [streaming] is the newest message while another user streams it.
+    Widget buildInput(TextMessage? streaming) {
+      final generating =
+          streaming != null && widget.ai.onStopGenerating != null;
       final hasAttachments =
           _canAttach && widget.controller.composer.attachments.value.isNotEmpty;
       return widget.builders.inputBuilder
@@ -1632,8 +1837,9 @@ class _ChatViewState extends State<ChatView> {
             onRecordStart: editing ? null : widget.media.onVoiceRecordStart,
             onRecordEnd: widget.media.onVoiceRecordEnd,
             showEmojiButton: widget.enableEmojiPicker,
-            onStop:
-                generating ? () => widget.ai.onStopGenerating!(latest) : null,
+            onStop: generating
+                ? () => widget.ai.onStopGenerating!(streaming)
+                : null,
             onSchedule: _canSchedule && !editing ? _schedule : null,
             stickerPacks: widget.stickerPacks,
             onSticker: _canSendStickers ? _sendSticker : null,
@@ -1665,14 +1871,18 @@ class _ChatViewState extends State<ChatView> {
     } else {
       // Rebuilt when attachments change, to switch the send button and
       // the placeholder.
+      // Rebuilt when the stop button appears or goes away, not for every
+      // streamed token.
       input = ValueListenableBuilder<List<ChatAttachment>>(
         valueListenable: widget.controller.composer.attachments,
-        builder: (context, _, __) => newest == null
-            ? buildInput(null)
-            : ValueListenableBuilder<ChatMessage>(
-                valueListenable: widget.controller.watch(newest.id),
-                builder: (context, latest, _) => buildInput(latest),
-              ),
+        builder: (context, _, __) => ValueListenableBuilder<String?>(
+          valueListenable: _streamingId,
+          builder: (context, id, _) {
+            final streaming =
+                id == null ? null : widget.controller.messageById(id);
+            return buildInput(streaming is TextMessage ? streaming : null);
+          },
+        ),
       );
     }
     final selecting = widget.controller.isSelecting;
