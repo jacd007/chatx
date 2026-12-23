@@ -71,13 +71,14 @@ void main() {
   testWidgets('text over maxMarkdownLength is shown as plain text',
       (tester) async {
     final controller = await pumpStreaming(tester, maxMarkdownLength: 20);
-    controller
-      ..appendText('answer', '**short**')
-      ..completeStream('answer');
-    await tester.pumpAndSettle();
+    controller.appendText('answer', '**short**');
+    await tester.pump();
     expect(find.textContaining('**short**', findRichText: true), findsNothing);
 
-    controller.appendText('answer', ' and **a long tail**');
+    // Tokens are accepted only while the answer streams.
+    controller
+      ..appendText('answer', ' and **a long tail**')
+      ..completeStream('answer');
     await tester.pumpAndSettle();
     expect(
       find.textContaining('**short** and **a long tail**', findRichText: true),
