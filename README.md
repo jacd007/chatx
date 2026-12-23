@@ -854,7 +854,10 @@ host differs from the target, chatx shows the real host after the label:
 `bank.com (evil.com)`. A host with non-ASCII letters is shown in punycode,
 so a look-alike such as `[mibanco.com](https://mіbanco.com)` (Cyrillic `і`)
 shows `mibanco.com (xn--mbanco-pvf.com)`. The same host written in Unicode
-and in punycode is not flagged. The link still opens its target. To block such links
+and in punycode is not flagged. A link written as plain text, such as
+`https://mіbanco.com/login`, also shows its punycode host when a part of the
+host mixes Latin letters with another script; `münchen.de` or `яндекс.рф`
+do not. The link still opens its target. To block such links
 instead, check them in `onLinkTap`. The label is not passed there, so a
 simple option is to confirm before opening (`confirmOpen` is your own
 dialog):
@@ -3095,6 +3098,7 @@ Message text usually comes from other people, so chatx treats it as untrusted:
   as in `bank.com (evil.com)`. Hosts with non-ASCII letters are shown in
   punycode (`mіbanco.com` with a Cyrillic `і` shows `xn--mbanco-pvf.com`),
   and the label is isolated so bidi characters cannot reorder the host.
+  Plain-text links on a host that mixes scripts show it too.
 - Bidirectional controls and invisible characters are removed from user
   names and link labels, so they cannot reorder or hide the text around
   them.

@@ -53,6 +53,11 @@ class _LinkPreviewSlot extends StatefulWidget {
 class _LinkPreviewSlotState extends State<_LinkPreviewSlot> {
   Uri? _link;
 
+  // The result for [_link] once it is known, kept here too: the shared
+  // cache can drop it to make room for other links, and asking again would
+  // make rows that share a small cache push each other out forever.
+  ({ChatLinkPreview? preview})? _result;
+
   LinkPreviewCache get _cache => widget.state._linkPreviewCache;
 
   bool get _hidden {
@@ -93,21 +98,27 @@ class _LinkPreviewSlotState extends State<_LinkPreviewSlot> {
 
   void _update() {
     final view = widget.state.widget;
-    _link = firstPreviewableLink(widget.text, view.linkPolicy);
-    final link = _link;
+    final link = firstPreviewableLink(widget.text, view.linkPolicy);
+    if (link != _link) _result = null;
+    _link = link;
     if (link == null || !_auto) return;
     final resolver = view.linkPreviews!.resolver!;
     if (_cache.isResolved(link)) {
-      _report(_cache.get(link));
-    } else {
+      final preview = _cache.get(link);
+      _result = (preview: preview);
+      _report(preview);
+    } else if (_result == null) {
       _cache.resolve(link, resolver);
     }
   }
 
   void _onCache() {
     final link = _link;
-    if (link == null || !_auto || !_cache.isResolved(link)) return;
-    _report(_cache.get(link));
+    if (link == null || !_auto || _result != null) return;
+    if (!_cache.isResolved(link)) return;
+    final preview = _cache.get(link);
+    _result = (preview: preview);
+    _report(preview);
     if (mounted) setState(() {});
   }
 
@@ -125,8 +136,9 @@ class _LinkPreviewSlotState extends State<_LinkPreviewSlot> {
     ChatLinkPreview? preview = _hidden ? null : widget.messagePreview;
     var loading = false;
     if (preview == null && link != null && _auto) {
-      if (_cache.isResolved(link)) {
-        preview = _cache.get(link);
+      final result = _result;
+      if (result != null) {
+        preview = result.preview;
       } else {
         loading = true;
       }

@@ -907,6 +907,9 @@ class ChatController extends ChangeNotifier {
     if (message == null) {
       throw ArgumentError.value(id, 'id', 'No message with this ID');
     }
+    // After dispose nothing updates or frees the watchers: hand out a fixed
+    // value that is not kept, so it does not leak.
+    if (_disposed) return ValueNotifier<ChatMessage>(message);
     return _watchers[id] = ValueNotifier<ChatMessage>(message);
   }
 
