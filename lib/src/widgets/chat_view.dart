@@ -1550,6 +1550,7 @@ class _ChatViewState extends State<ChatView> {
         ),
       if (_linksOf(message) case final links? when !streaming)
         ChatMessageAction(
+          id: 'links',
           label: l10n.links,
           icon: Icons.link_rounded,
           onSelected: (_) => _showLinks(

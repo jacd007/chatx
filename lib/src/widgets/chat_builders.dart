@@ -57,9 +57,9 @@ class ChatMessageAction {
   /// Stable name of the entry. The menu gives it the key
   /// `chatx_menu_<id>`, so tests find it in any language.
   ///
-  /// The default entries use `reply`, `copy`, `translate`, `edit`, `pin`,
-  /// `unpin`, `forward`, `info`, `save`, `unsave`, `select`, `report`,
-  /// `block`, `delete`, `delete_for_everyone` and `send_now`.
+  /// The default entries use `reply`, `copy`, `links`, `translate`, `edit`,
+  /// `pin`, `unpin`, `forward`, `info`, `save`, `unsave`, `select`,
+  /// `report`, `block`, `delete`, `delete_for_everyone` and `send_now`.
   final String? id;
 
   /// Text of the menu entry.

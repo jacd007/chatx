@@ -2629,5 +2629,7 @@ class ChatLocalizations {
         'thoughtFor': thoughtFor,
         'checklistProgress': checklistProgress,
         'unreadMentions': unreadMentions,
+        'answerComplete': answerComplete,
+        'spoilerTag': spoilerTag,
       };
 }

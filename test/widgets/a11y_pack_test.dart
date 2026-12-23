@@ -170,7 +170,7 @@ void main() {
     await pump(tester, onLinkTap: opened.add);
     await tester.longPress(find.byKey(const Key('chatx_bubble_m')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Links'));
+    await tester.tap(find.byKey(const Key('chatx_menu_links')));
     await tester.pumpAndSettle();
     debugPrint(tester
         .widgetList<Text>(find.byType(Text))
