@@ -172,12 +172,14 @@ void main() {
     expect(search.results, isEmpty);
     c.appendText('b', 'hel');
     c.appendText('b', 'lo');
-    expect(search.results, ['b']);
+    // A streaming message is searched once it is complete.
+    expect(search.results, isEmpty);
     c.appendText('b', ' world');
+    c.completeStream('b');
     expect(search.results, ['b']);
-    // Two changes of the results; the last delta changed nothing.
+    // Two changes of the results; the streamed tokens changed nothing.
     expect(notifications, 2);
-    expect(contentChanges, 4);
+    expect(contentChanges, 5);
   });
 
   test('file extensions and image ratios', () {

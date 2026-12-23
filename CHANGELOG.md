@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- `ChatController.search`, and so `ChatSearchController`, skips messages
+  that are still streaming. They are found once `completeStream` ends them.
+
+### Added
+
+- Screen readers announce once when another user's streamed answer ends.
+  The text is the new `ChatLocalizations.answerComplete`, translated in the
+  five bundled languages.
+- `ChatController.lastContentChangeId`: the message behind the latest
+  `contentChanges` notification.
+- Key `chatx_streaming_caret` on the caret of a streaming answer.
+
+### Fixed
+
+- Streamed tokens no longer rebuild the input bar. It now rebuilds only when
+  the stop button appears or goes away.
+- An open search no longer searches the whole conversation for every
+  streamed token.
+- The streaming caret is shown when `ChatAiOptions.onTranslate` is set.
+
 ## 0.3.2 - 2026-12-05
 
 Documentation only. No API or behavior changes.

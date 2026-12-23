@@ -93,6 +93,11 @@ class ChatController extends ChangeNotifier {
   /// a single message.
   Listenable get contentChanges => _contentChanges;
 
+  /// The ID of the message whose content changed last, as reported by
+  /// [contentChanges]. Read it in a [contentChanges] listener to skip
+  /// work for messages you do not care about.
+  String? get lastContentChangeId => _contentChanges.id;
+
   /// All messages, oldest first. The list is a read-only live view.
   List<ChatMessage> get messages => _messagesView;
 
@@ -205,7 +210,7 @@ class ChatController extends ChangeNotifier {
     if (structural) {
       notifyListeners();
     } else {
-      _contentChanges.notify();
+      _contentChanges.notify(message.id);
     }
     return true;
   }
@@ -486,14 +491,22 @@ class ChatController extends ChangeNotifier {
   /// IDs of messages whose text contains [query], ignoring case and
   /// markdown, newest first. Looks at text, captions, file names, poll
   /// questions and options, and countdown titles.
+  ///
+  /// A message that is still streaming is not searched until
+  /// [completeStream] ends it: its text changes with every token.
   List<String> search(String query) {
     final needle = query.trim().toLowerCase();
     if (needle.isEmpty) return const [];
     return [
       for (var i = _messages.length - 1; i >= 0; i--)
-        if (_lowercaseText(_messages[i]).contains(needle)) _messages[i].id,
+        if (!_isStreaming(_messages[i]) &&
+            _lowercaseText(_messages[i]).contains(needle))
+          _messages[i].id,
     ];
   }
+
+  static bool _isStreaming(ChatMessage message) =>
+      message is TextMessage && message.isStreaming;
 
   // Parsing markdown is the expensive part of a search: do it once per
   // version of each message.
@@ -833,5 +846,10 @@ class ChatScrollRequest {
 }
 
 class _Signal extends ChangeNotifier {
-  void notify() => notifyListeners();
+  String? id;
+
+  void notify(String id) {
+    this.id = id;
+    notifyListeners();
+  }
 }
