@@ -37,3 +37,6 @@ migrate_working_dir/
 # AI assistant configuration: local only, never committed or published
 CLAUDE.md
 .claude/
+
+# Local project context (never committed)
+docs/
