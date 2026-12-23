@@ -192,7 +192,10 @@ void main() {
         expect(opened, hasLength(1));
         // Real taps still hit every part of the label.
         await tapText(tester, label.split(' ').first);
-        await tapText(tester, label.split(' ').last);
+        await tapText(
+          tester,
+          label.split(' ').last.replaceAll(RegExp('[()]'), ''),
+        );
         expect(opened, hasLength(3));
         handle.dispose();
       });
@@ -217,8 +220,13 @@ void main() {
   });
 
   group('deceptive labels', () {
-    String shownText(WidgetTester tester) =>
-        tester.widget<RichText>(find.byType(RichText)).text.toPlainText();
+    // The label and the revealed host are wrapped in invisible bidi
+    // isolates.
+    String shownText(WidgetTester tester) => tester
+        .widget<RichText>(find.byType(RichText))
+        .text
+        .toPlainText()
+        .replaceAll(RegExp('[\u2066-\u2069]'), '');
 
     for (final (name, source, shown, target) in [
       (
@@ -274,7 +282,7 @@ void main() {
 
     testWidgets('the revealed host opens the same link', (tester) async {
       final opened = await pumpText(tester, '[bank.com](https://evil.com)');
-      await tapText(tester, '(evil.com)');
+      await tapText(tester, 'evil.com');
       expect(opened, [Uri.parse('https://evil.com')]);
     });
 

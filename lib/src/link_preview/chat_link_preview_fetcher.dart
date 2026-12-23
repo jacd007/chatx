@@ -69,8 +69,9 @@ class ChatLinkPreviewFetcher {
   final Map<String, String> headers;
 
   /// Whether hosts on loopback, private (10.0.0.0/8, 172.16.0.0/12,
-  /// 192.168.0.0/16, 100.64.0.0/10, fc00::/7) and link-local networks are
-  /// allowed. Keep it `false` unless you need local servers, for example in
+  /// 192.168.0.0/16, 100.64.0.0/10, fc00::/7), link-local and reserved
+  /// networks are allowed, including IPv6 addresses that embed one of them
+  /// (IPv4-mapped and IPv4-compatible, NAT64, 6to4) and Teredo. Keep it `false` unless you need local servers, for example in
   /// tests.
   final bool allowPrivateNetworks;
 

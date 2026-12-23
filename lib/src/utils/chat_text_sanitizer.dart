@@ -6,17 +6,46 @@
 /// links look the same, and Unicode tag characters carry text the reader
 /// never sees.
 ///
-/// chatx strips user names with [strip] before showing them. Message
-/// bodies are shown as sent unless you pass `ChatView.textSanitizer`, for
-/// example `textSanitizer: ChatTextSanitizer.strip`.
+/// chatx strips user names and link labels with [strip] before showing
+/// them. Message bodies go through [stripOverrides] by default
+/// (`ChatView.textSanitizer`); pass `textSanitizer: ChatTextSanitizer.strip`
+/// for the full cleanup.
 ///
 /// The zero-width joiner (U+200D) and non-joiner (U+200C) are kept: emoji
 /// sequences such as 👩‍💻 and scripts such as Persian need them.
 abstract final class ChatTextSanitizer {
+  /// Returns [text] without bidirectional embeddings and overrides
+  /// (U+202A to U+202E).
+  ///
+  /// These are the controls that reorder what the reader sees, as in
+  /// `invoice\u202Efdp.exe`. Direction marks and isolates are kept: Arabic
+  /// and Hebrew text uses them to show numbers and Latin words correctly.
+  /// It is the default `ChatView.textSanitizer`.
+  ///
+  /// Returns [text] itself when it has none of them.
+  static String stripOverrides(String text) {
+    for (var i = 0; i < text.length; i++) {
+      final unit = text.codeUnitAt(i);
+      if (unit >= 0x202A && unit <= 0x202E) {
+        return text.replaceAll(_overrides, '');
+      }
+    }
+    return text;
+  }
+
+  static final RegExp _overrides = RegExp('[\u202A-\u202E]');
+
+  /// Returns [text] unchanged. Pass it as `ChatView.textSanitizer` to show
+  /// message bodies exactly as they were sent.
+  static String none(String text) => text;
+
   /// Returns [text] without bidirectional embeddings, overrides and isolates
   /// (U+202A to U+202E, U+2066 to U+2069), direction marks (U+200E, U+200F,
-  /// U+061C), invisible characters (U+200B, U+2060, U+FEFF) and Unicode tag
-  /// characters (U+E0000 to U+E007F), which can smuggle hidden text.
+  /// U+061C), invisible characters (U+200B, U+2060 to U+2064, U+FEFF, the
+  /// soft hyphen U+00AD, the combining grapheme joiner U+034F, the Mongolian
+  /// vowel separator U+180E), Hangul fillers that render as blanks (U+115F,
+  /// U+1160, U+3164, U+FFA0) and Unicode tag characters (U+E0000 to
+  /// U+E007F), which can smuggle hidden text.
   ///
   /// Tag characters that follow a black flag (U+1F3F4) are kept: they spell
   /// subdivision flags such as the flag of England.
@@ -73,6 +102,13 @@ abstract final class ChatTextSanitizer {
       unit == 0x200F ||
       unit == 0x061C ||
       unit == 0x200B ||
-      unit == 0x2060 ||
-      unit == 0xFEFF;
+      (unit >= 0x2060 && unit <= 0x2064) ||
+      unit == 0xFEFF ||
+      unit == 0x00AD ||
+      unit == 0x034F ||
+      unit == 0x180E ||
+      unit == 0x115F ||
+      unit == 0x1160 ||
+      unit == 0x3164 ||
+      unit == 0xFFA0;
 }

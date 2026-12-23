@@ -1110,7 +1110,7 @@ class _Bubble extends StatelessWidget {
     InlineSpan? trailing,
     bool streaming = false,
   }) {
-    final shown = view.textSanitizer?.call(text) ?? text;
+    final shown = view.textSanitizer(text);
     final filtered = view.moderation.wordFilter?.apply(shown) ?? shown;
     Widget build(String? query) => ChatText(
           filtered,
