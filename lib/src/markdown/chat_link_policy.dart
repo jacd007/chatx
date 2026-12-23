@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../utils/punycode.dart';
+
 /// Decides which links found in message text become tappable.
 ///
 /// Message text usually comes from other users, so it must be treated as
@@ -113,7 +115,8 @@ class ChatLinkPolicy {
   );
 
   static String _normalizeHost(String host) {
-    var value = host.toLowerCase();
+    // `españa.es` and `xn--espaa-rta.es` are the same host.
+    var value = Punycode.toAsciiHost(host);
     if (value.endsWith('.')) value = value.substring(0, value.length - 1);
     if (value.startsWith('www.')) value = value.substring(4);
     return value;

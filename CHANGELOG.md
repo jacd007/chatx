@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- **Message bodies drop bidirectional overrides by default.**
+  `ChatView.textSanitizer` defaults to the new
+  `ChatTextSanitizer.stripOverrides`, which removes U+202A to U+202E, so
+  `invoice\u202Efdp.exe` cannot read as `invoiceexe.pdf`. Direction marks
+  and isolates stay, because Arabic and Hebrew text needs them. `null` now
+  means this default; pass the new `ChatTextSanitizer.none` to show text as
+  sent. `ChatView.textSanitizer` is no longer nullable.
+- `ChatTextSanitizer.strip` also removes U+2061 to U+2064, the soft hyphen,
+  U+034F, U+180E and the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0,
+  which make names look blank or identical.
+
+### Fixed
+
+- Bidi characters in a link label can no longer reorder the real host
+  shown after it: labels are cleaned with `ChatTextSanitizer.strip`, and
+  the label and the host are isolated.
+- The real host of a deceptive link is shown in punycode when it has
+  non-ASCII letters (`xn--mbanco-pvf.com`), instead of percent-encoded text.
+- `ChatLinkPolicy.isDeceptive` no longer flags a label and a target that
+  are the same host in Unicode and in punycode (`españa.es` and
+  `xn--espaa-rta.es`).
+- `ChatLinkPreviewFetcher` refuses more addresses that reach private
+  networks: IPv4-compatible `::a.b.c.d`, NAT64 `64:ff9b::/96` and
+  `64:ff9b:1::/48`, 6to4 `2002::/16`, Teredo `2001::/32`, site-local
+  `fec0::/10`, `192.0.0.0/24`, the benchmarking range `198.18.0.0/15` and
+  the documentation ranges.
+
 ## 0.3.2 - 2026-12-05
 
 Documentation only. No API or behavior changes.

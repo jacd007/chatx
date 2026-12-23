@@ -400,8 +400,7 @@ class _EventContent extends StatelessWidget {
         if (message.description != null) ...[
           const SizedBox(height: 8),
           ChatText(
-            view.textSanitizer?.call(message.description!) ??
-                message.description!,
+            view.textSanitizer(message.description!),
             style: textStyle,
             onCopyText: view.onCopyText,
           ),

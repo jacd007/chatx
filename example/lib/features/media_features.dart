@@ -242,8 +242,8 @@ final mediaFeatures = FeatureGroup('Media', [
     icon: Icons.shield_outlined,
     builder: (_) => DemoChat(
       title: 'Link safety',
-      hint: 'The first link says mybank.example but opens another site, so '
-          'chatx shows the real host.',
+      hint: 'Links whose label names another site show the real host. '
+          'Look-alike letters are shown in punycode.',
       seed: () => [
         TextMessage(
           id: 's1',
@@ -253,6 +253,14 @@ final mediaFeatures = FeatureGroup('Media', [
           text: 'Your account is locked. Sign in at '
               '[mybank.example](https://login-mybank.example.net) to '
               'unlock it.',
+        ),
+        TextMessage(
+          id: 's1b',
+          author: const ChatUser(id: 'spoof', name: 'Support\u202E'),
+          createdAt: ago(4),
+          // The `і` of the target is Cyrillic.
+          text: 'Or use our backup site '
+              '[mybank.example](https://mybank.examp\u0456e).',
         ),
         text('s2',
             'Looks fake. The real site is [mybank.example](https://mybank.example).',

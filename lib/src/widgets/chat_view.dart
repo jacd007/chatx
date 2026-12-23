@@ -27,6 +27,7 @@ import '../models/message_status.dart';
 import '../models/voice_playback.dart';
 import '../theme/chat_bubble_border.dart';
 import '../theme/chat_theme.dart';
+import '../utils/chat_text_sanitizer.dart';
 import '../utils/display_name.dart';
 import '../utils/emoji.dart';
 import 'chat_avatar.dart';
@@ -120,7 +121,7 @@ class ChatView extends StatefulWidget {
     this.showUserNames = true,
     this.showDateSeparators = true,
     this.enableMarkdown = true,
-    this.textSanitizer,
+    String Function(String text)? textSanitizer,
     this.enableJumboEmoji = true,
     this.groupingInterval = const Duration(minutes: 5),
     this.inputEnabled = true,
@@ -148,7 +149,7 @@ class ChatView extends StatefulWidget {
     this.moderation = const ChatModerationOptions(),
     this.media = const ChatMediaOptions(),
     this.contentCallbacks = const ChatContentCallbacks(),
-  });
+  }) : textSanitizer = textSanitizer ?? ChatTextSanitizer.stripOverrides;
 
   /// Reactions offered in the message menu by default.
   static const List<String> defaultReactionEmojis = [
@@ -293,14 +294,19 @@ class ChatView extends StatefulWidget {
   final bool enableMarkdown;
 
   /// Transforms the text of messages and captions before it is shown, for
-  /// example `textSanitizer: ChatTextSanitizer.strip` to remove bidi
-  /// overrides and zero-width characters that can disguise links and file
-  /// names.
+  /// example to remove characters that can disguise links and file names.
+  ///
+  /// Defaults to [ChatTextSanitizer.stripOverrides], which removes the
+  /// bidirectional overrides that make `invoice\u202Efdp.exe` read as
+  /// `invoiceexe.pdf`, and keeps the marks Arabic and Hebrew need. Pass
+  /// [ChatTextSanitizer.strip] to also remove zero-width characters and
+  /// isolates.
   ///
   /// It only changes what is displayed: the messages in [controller], and
-  /// what the user copies, stay as they are. When `null`, text is shown as
-  /// sent.
-  final String Function(String text)? textSanitizer;
+  /// what the user copies, stay as they are. `null` means the default, so a
+  /// wrapper that forwards an optional value keeps the protection; to show
+  /// text exactly as sent, pass [ChatTextSanitizer.none].
+  final String Function(String text) textSanitizer;
 
   /// Whether messages with only one to three emoji are shown large, without
   /// a bubble.

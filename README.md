@@ -774,7 +774,10 @@ ChatView(
 A markdown link can show one address and open another, as in
 `[bank.com](https://evil.com)`. When the label looks like an address and its
 host differs from the target, chatx shows the real host after the label:
-`bank.com (evil.com)`. The link still opens its target. To block such links
+`bank.com (evil.com)`. A host with non-ASCII letters is shown in punycode,
+so a look-alike such as `[mibanco.com](https://mіbanco.com)` (Cyrillic `і`)
+shows `mibanco.com (xn--mbanco-pvf.com)`. The same host written in Unicode
+and in punycode is not flagged. The link still opens its target. To block such links
 instead, check them in `onLinkTap`. The label is not passed there, so a
 simple option is to confirm before opening (`confirmOpen` is your own
 dialog):
@@ -1415,8 +1418,10 @@ ChatLinkPreviewOptions(resolver: const ChatLinkPreviewFetcher().call)
 > `resolveIncoming: false` to limit it). Pages are untrusted: the fetcher
 > stops after `timeout` (5 s), reads at most `maxBytes` (512 KB), follows at
 > most 3 redirects, accepts only HTML over `http` and `https`, and refuses
-> loopback, private and link-local hosts unless `allowPrivateNetworks` is
-> `true`. It does not work on the web (`ChatLinkPreviewFetcher.isSupported`
+> loopback, private, link-local and reserved hosts, also behind IPv6 forms
+> such as NAT64 and 6to4, unless `allowPrivateNetworks` is `true`. It cannot
+> stop a host whose DNS answer changes between the check and the
+> connection. It does not work on the web (`ChatLinkPreviewFetcher.isSupported`
 > is `false` and it returns `null`). For production apps, prefer a resolver
 > that asks your backend.
 
@@ -2343,7 +2348,7 @@ Other `ChatView` options, with their defaults:
 | `groupingInterval` | 5 minutes | Messages by the same author closer than this are grouped. |
 | `inputEnabled` | `true` | Whether the user can type. |
 | `inputMaxLength` | none | Maximum length of the input. |
-| `textSanitizer` | none | Transforms the text of messages and captions before it is shown, for example `ChatTextSanitizer.strip`. The stored messages don't change. |
+| `textSanitizer` | `ChatTextSanitizer.stripOverrides` | Transforms the text of messages and captions before it is shown. The default removes bidi overrides; `ChatTextSanitizer.strip` removes every invisible control; `ChatTextSanitizer.none` shows text as sent. The stored messages don't change. |
 | `onCopyText` | none | Handles every copy action (see [Copying text](#copying-text)). |
 | `onMessageTap` | none | Called with the tapped message. |
 | `onAvatarTap` | none | Called with the user of the tapped avatar. |
@@ -2769,11 +2774,18 @@ Message text usually comes from other people, so chatx treats it as untrusted:
 - Only links allowed by `ChatLinkPolicy` are tappable. `javascript:`, `file:`,
   `intent:` and other schemes stay plain text.
 - A link whose label looks like a different address shows its real host,
-  as in `bank.com (evil.com)`.
+  as in `bank.com (evil.com)`. Hosts with non-ASCII letters are shown in
+  punycode (`mіbanco.com` with a Cyrillic `і` shows `xn--mbanco-pvf.com`),
+  and the label is isolated so bidi characters cannot reorder the host.
 - Bidirectional controls and invisible characters are removed from user
-  names, so a name cannot reorder or hide the text around it. Message bodies
-  are shown as sent; pass `textSanitizer: ChatTextSanitizer.strip` to clean
-  them too (on display only, the stored message is not changed).
+  names and link labels, so they cannot reorder or hide the text around
+  them.
+- Message bodies drop bidirectional overrides by default
+  (`ChatTextSanitizer.stripOverrides`), so `invoice\u202Efdp.exe` cannot read
+  as `invoiceexe.pdf`. Direction marks and isolates stay, because Arabic and
+  Hebrew text needs them. Pass `textSanitizer: ChatTextSanitizer.strip` to
+  remove every invisible control, or `ChatTextSanitizer.none` to show text as
+  sent. Only the display changes; the stored message does not.
 - `onCopyText` lets you handle every copy action, `inputMaxLength` caps the
   composer, and `ChatText.clearCache()` drops cached message text.
 - chatx stores nothing and makes no network requests, except loading avatar

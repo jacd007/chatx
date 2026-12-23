@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import '../l10n/chat_localizations.dart';
 import '../material.dart';
 import '../models/chat_user.dart';
+import '../utils/chat_text_sanitizer.dart';
+import '../utils/punycode.dart';
 import 'chat_link_policy.dart';
 import 'markdown_parser.dart';
 import 'syntax_highlighter.dart';
@@ -172,6 +174,18 @@ class _ChatTextState extends State<ChatText> {
     }
     return _mergeText(nodes);
   }
+
+  static List<MdInline> _sanitizeLabel(List<MdInline> nodes) => [
+        for (final node in nodes)
+          switch (node) {
+            MdText(:final text) => MdText(ChatTextSanitizer.strip(text)),
+            MdCode(:final code) => MdCode(ChatTextSanitizer.strip(code)),
+            MdStyled(:final style, :final children) =>
+              MdStyled(style, _sanitizeLabel(children)),
+            MdLink(:final target, :final children) =>
+              MdLink(target, _sanitizeLabel(children)),
+          },
+      ];
 
   static String _plain(MdInline node) => switch (node) {
         MdText(:final text) => text,
@@ -458,7 +472,10 @@ class _ChatTextState extends State<ChatText> {
         return TextSpan(children: [
           for (final child in children) _inline(child, style, link),
         ]);
-      case MdLink(:final target, :final children):
+      case MdLink(:final target, children: final rawChildren):
+        // Invisible and bidi characters in a label could disguise it, or
+        // reorder the real host shown after it.
+        final children = _sanitizeLabel(rawChildren);
         final policy = widget.linkPolicy;
         final uri = policy.resolve(target);
         if (uri == null) {
@@ -484,10 +501,25 @@ class _ChatTextState extends State<ChatText> {
           style: style.link,
           mouseCursor: label.cursor,
           children: [
+            // The label is isolated, so its direction cannot move the host.
+            if (reveal)
+              TextSpan(
+                text: '\u2068',
+                recognizer: recognizer,
+                mouseCursor: label.cursor,
+              ),
             for (final child in children) _inline(child, style, label),
             if (reveal)
               TextSpan(
-                text: ' (${uri.host})',
+                text: '\u2069',
+                recognizer: recognizer,
+                mouseCursor: label.cursor,
+              ),
+            if (reveal)
+              TextSpan(
+                // Non-ASCII labels are shown as `xn--…`, so a host that
+                // imitates another one with look-alike letters stands out.
+                text: ' (\u2066${Punycode.toAsciiHost(uri.host)}\u2069)',
                 style: TextStyle(
                   color: style.link.color?.withValues(alpha: 0.75),
                 ),
@@ -515,6 +547,8 @@ class _LinkSpan extends TextSpan {
 
   /// Opens the link, or `null` when the link is not tappable.
   final TapGestureRecognizer? link;
+
+  static final RegExp _isolates = RegExp('[\u2066-\u2069]');
 
   @override
   void computeSemanticsInformation(
@@ -544,7 +578,8 @@ class _LinkSpan extends TextSpan {
       );
       return;
     }
-    final label = text.toString();
+    // Isolates only order the text; they are not read out.
+    final label = text.toString().replaceAll(_isolates, '');
     final effectiveLocale = locale ?? inheritedLocale;
     collector.add(
       InlineSpanSemanticsInformation(
