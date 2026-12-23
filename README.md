@@ -388,6 +388,7 @@ the view updates.
 | `insert(message)` | Adds a message. Throws if the ID exists. |
 | `insertAll(messages)` | Adds many messages with one rebuild. |
 | `upsert(message)` | Inserts, or replaces the message with the same ID. |
+| `upsertAll(messages)` | Inserts or replaces many messages with one rebuild. Use it for history pages. |
 | `update(message)` | Replaces the message with the same ID. |
 | `updateStatus(id, status)` | Changes the delivery status. |
 | `appendText(id, delta)` | Appends streamed text. |
@@ -716,7 +717,7 @@ return whether older messages remain:
 ChatView(
   onLoadMore: () async {
     final page = await api.history(roomId, before: oldestCursor, limit: 30);
-    controller.insertAll(page.map(toMessage));
+    controller.upsertAll(page.map(toMessage));
     oldestCursor = page.isEmpty ? oldestCursor : page.last.cursor;
     return page.length == 30; // false stops further calls
   },
@@ -724,8 +725,17 @@ ChatView(
 )
 ```
 
+Use `upsertAll`, not `insertAll`: a message can arrive in real time while
+the page loads, and the page then contains it too. `upsertAll` replaces it;
+`insertAll` throws on IDs that are already present.
+
 If `onLoadMore` throws, chatx shows a retry button at the top and reports the
 error to `FlutterError.onError` (so Crashlytics or Sentry receive it).
+
+When the user switches chats, call
+`setMessages(firstPage, newConversation: true)` or give `ChatView` another
+controller. Either way chatx asks for older messages again, and ignores a
+page that was still loading for the previous chat.
 
 ### Typing indicator
 
@@ -2474,7 +2484,7 @@ Future<void> send(String text, ChatMessage? replyTo) async {
 ```
 
 Load older pages in `onLoadMore` with `startAfterDocument` and
-`controller.insertAll`. Return `false` when a page comes back empty.
+`controller.upsertAll`. Return `false` when a page comes back empty.
 
 ### Supabase
 

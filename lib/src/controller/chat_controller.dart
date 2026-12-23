@@ -69,6 +69,14 @@ class ChatController extends ChangeNotifier {
   /// `ChatView` uses it to update long conversations incrementally.
   int get structureRevision => _structureRevision;
 
+  int _conversationRevision = 0;
+
+  /// Changes whenever [setMessages] runs with `newConversation: true`.
+  ///
+  /// `ChatView` uses it to start loading the older messages of the new
+  /// conversation.
+  int get conversationRevision => _conversationRevision;
+
   final List<ChatMessage> _messages = [];
   late final UnmodifiableListView<ChatMessage> _messagesView =
       UnmodifiableListView(_messages);
@@ -149,7 +157,8 @@ class ChatController extends ChangeNotifier {
   /// Adds several messages at once, for example a page of older history.
   ///
   /// Notifies listeners a single time. Throws an [ArgumentError] if any ID is
-  /// already present or repeated.
+  /// already present or repeated. When a page can overlap messages that
+  /// arrived in real time, use [upsertAll].
   void insertAll(Iterable<ChatMessage> messages) {
     if (_disposed) return;
     final list = messages.toList(growable: false);
@@ -157,6 +166,72 @@ class ChatController extends ChangeNotifier {
     _addAllSorted(list);
     list.forEach(_scheduleExpiry);
     notifyListeners();
+  }
+
+  /// Inserts or replaces several messages at once.
+  ///
+  /// Use it for pages of history that can overlap messages already shown,
+  /// for example one that arrived in real time while the page loaded, and
+  /// for resyncs after a reconnection.
+  ///
+  /// A message whose ID is already present replaces the existing message,
+  /// as [update] does; the others are inserted in time order. When
+  /// [messages] repeats an ID, the last one wins. Listeners are notified a
+  /// single time.
+  ///
+  /// Returns the number of messages that were inserted.
+  int upsertAll(Iterable<ChatMessage> messages) {
+    if (_disposed) return 0;
+    final latest = <String, ChatMessage>{};
+    for (final message in messages) {
+      latest[message.id] = message;
+    }
+    if (latest.isEmpty) return 0;
+
+    final added = <ChatMessage>[];
+    final moved = <String>{};
+    final changed = <ChatMessage>[];
+    for (final message in latest.values) {
+      final old = _byId[message.id];
+      if (old == null) {
+        added.add(message);
+        continue;
+      }
+      if (old == message) continue;
+      changed.add(message);
+      final structural = old.runtimeType != message.runtimeType ||
+          old.author.id != message.author.id ||
+          old.createdAt != message.createdAt;
+      if (structural) {
+        moved.add(message.id);
+        added.add(message);
+      } else {
+        _messages[_indexOf(message.id)] = message;
+        _byId[message.id] = message;
+      }
+    }
+    if (moved.isNotEmpty) {
+      _messages.removeWhere((m) => moved.contains(m.id));
+      _structureRevision++;
+    }
+    _mergeSorted(added);
+
+    for (final message in added) {
+      if (!moved.contains(message.id)) _scheduleExpiry(message);
+    }
+    for (final message in changed) {
+      _watchers[message.id]?.value = message;
+      _scheduleExpiry(message);
+    }
+    if (changed.any((m) => m.id == composer.replyingTo.value?.id)) {
+      composer._sync(messageById);
+    }
+    if (added.isNotEmpty) {
+      notifyListeners();
+    } else if (changed.isNotEmpty) {
+      _contentChanges.notify();
+    }
+    return added.length - moved.length;
   }
 
   /// Inserts [message], or replaces the existing message with the same ID.
@@ -612,6 +687,7 @@ class ChatController extends ChangeNotifier {
     }.where((id) => !ids.contains(id)).toSet());
     // A reply or edit can only target a message of this conversation.
     if (newConversation) {
+      _conversationRevision++;
       composer.reset();
       _typingUsers.value = const [];
     } else {

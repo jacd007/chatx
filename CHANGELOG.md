@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- After `setMessages(newConversation: true)`, `ChatView` asks for older
+  messages of the new conversation. Before, when the previous conversation
+  had reached its oldest message, the new one never loaded its history.
+- When `ChatView` gets another controller, it checks whether that
+  controller needs older messages, and ignores a page that the previous
+  controller was still loading. Before, that page could stop paging for the
+  new one.
+
+### Added
+
+- `ChatController.upsertAll`: inserts or replaces many messages with one
+  notification. Use it for history pages, which can contain a message that
+  arrived in real time while the page loaded; `insertAll` throws on it.
+- `ChatController.conversationRevision`, which changes with
+  `setMessages(newConversation: true)`.
+
 ## 0.3.2 - 2026-12-05
 
 Documentation only. No API or behavior changes.
