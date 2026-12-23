@@ -1373,12 +1373,14 @@ class _ChatViewState extends State<ChatView> {
       return [
         if (_canSendScheduledNow)
           ChatMessageAction(
+            id: 'send_now',
             label: l10n.sendNow,
             icon: Icons.send_rounded,
             onSelected: _sendScheduledNow,
           ),
         if (message is TextMessage && _canEdit)
           ChatMessageAction(
+            id: 'edit',
             label: l10n.edit,
             icon: Icons.edit_outlined,
             onSelected: (m) =>
@@ -1386,6 +1388,7 @@ class _ChatViewState extends State<ChatView> {
           ),
         if (widget.onDeleteMessage != null)
           ChatMessageAction(
+            id: 'delete',
             label: l10n.delete,
             icon: Icons.delete_outline_rounded,
             isDestructive: true,
@@ -1397,24 +1400,28 @@ class _ChatViewState extends State<ChatView> {
     return [
       if (!streaming)
         ChatMessageAction(
+          id: 'reply',
           label: l10n.reply,
           icon: Icons.reply_rounded,
           onSelected: _startReply,
         ),
       if (message is TextMessage)
         ChatMessageAction.copyText(
+          id: 'copy',
           label: l10n.copy,
           icon: Icons.copy_rounded,
           onCopy: widget.onCopyText,
         ),
       if (message is TextMessage && !streaming && widget.ai.onTranslate != null)
         ChatMessageAction(
+          id: 'translate',
           label: l10n.translate,
           icon: Icons.translate_rounded,
           onSelected: (m) => _translate(m as TextMessage),
         ),
       if (mine && !streaming && message is TextMessage && _canEdit)
         ChatMessageAction(
+          id: 'edit',
           label: l10n.edit,
           icon: Icons.edit_outlined,
           onSelected: (m) =>
@@ -1423,23 +1430,27 @@ class _ChatViewState extends State<ChatView> {
       if (widget.onPinMessage != null)
         widget.controller.isPinned(message.id)
             ? ChatMessageAction(
+                id: 'unpin',
                 label: l10n.unpin,
                 icon: Icons.push_pin_rounded,
                 onSelected: (m) => widget.onPinMessage!(m, false),
               )
             : ChatMessageAction(
+                id: 'pin',
                 label: l10n.pin,
                 icon: Icons.push_pin_outlined,
                 onSelected: (m) => widget.onPinMessage!(m, true),
               ),
       if (widget.onForwardMessages != null && !streaming)
         ChatMessageAction(
+          id: 'forward',
           label: l10n.forward,
           icon: Icons.shortcut_rounded,
           onSelected: (m) => widget.onForwardMessages!([m]),
         ),
       if (mine && widget.showReadReceipts && message.receipts.isNotEmpty)
         ChatMessageAction(
+          id: 'info',
           label: l10n.messageInfo,
           icon: Icons.info_outline_rounded,
           onSelected: (m) => _showMessageInfo(
@@ -1451,6 +1462,7 @@ class _ChatViewState extends State<ChatView> {
         ),
       if (widget.onSaveMessage != null)
         ChatMessageAction(
+          id: saved ? 'unsave' : 'save',
           label: saved ? l10n.unsave : l10n.save,
           icon: saved
               ? Icons.bookmark_remove_outlined
@@ -1459,12 +1471,14 @@ class _ChatViewState extends State<ChatView> {
         ),
       if (widget.enableSelection)
         ChatMessageAction(
+          id: 'select',
           label: l10n.select,
           icon: Icons.check_circle_outline_rounded,
           onSelected: (m) => widget.controller.toggleSelection(m.id),
         ),
       if (!mine && widget.moderation.onReportMessage != null)
         ChatMessageAction(
+          id: 'report',
           label: l10n.report,
           icon: Icons.flag_outlined,
           isDestructive: true,
@@ -1472,6 +1486,7 @@ class _ChatViewState extends State<ChatView> {
         ),
       if (!mine && widget.moderation.onBlockUser != null)
         ChatMessageAction(
+          id: 'block',
           label: l10n.block(message.author.displayName ?? l10n.someone),
           icon: Icons.block_rounded,
           isDestructive: true,
@@ -1479,6 +1494,7 @@ class _ChatViewState extends State<ChatView> {
         ),
       if (mine && widget.onDeleteMessage != null)
         ChatMessageAction(
+          id: 'delete',
           label: l10n.delete,
           icon: Icons.delete_outline_rounded,
           isDestructive: true,
@@ -1486,6 +1502,7 @@ class _ChatViewState extends State<ChatView> {
         ),
       if (mine && widget.moderation.onDeleteForEveryone != null)
         ChatMessageAction(
+          id: 'delete_for_everyone',
           label: l10n.deleteForEveryone,
           icon: Icons.delete_forever_outlined,
           isDestructive: true,

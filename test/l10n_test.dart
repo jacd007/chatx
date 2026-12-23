@@ -81,4 +81,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('chatx_emoji_🎂')), findsOneWidget);
   });
+
+  group('untranslatedFields', () {
+    test('lists every field, so none is forgotten', () {
+      final source =
+          File('lib/src/l10n/chat_localizations.dart').readAsStringSync();
+      final fields = RegExp(r'^  final [\w<>?, ]+ \w+;$', multiLine: true)
+          .allMatches(source)
+          .length;
+      expect(ChatLocalizations.en.untranslatedFields(), hasLength(fields));
+    });
+
+    test('a partial translation lists what is still English', () {
+      const partial = ChatLocalizations(inputHint: 'اكتب رسالة');
+      final missing = partial.untranslatedFields();
+      expect(missing, isNot(contains('inputHint')));
+      expect(missing, contains('reply'));
+      expect(
+        missing.length,
+        ChatLocalizations.en.untranslatedFields().length - 1,
+      );
+    });
+
+    test('bundled languages translate almost everything', () {
+      for (final MapEntry(:key, :value) in ChatLocalizations.builtIn.entries) {
+        if (key == 'en') continue;
+        expect(
+          value.untranslatedFields().length,
+          lessThan(15),
+          reason: '$key: ${value.untranslatedFields()}',
+        );
+      }
+    });
+  });
 }

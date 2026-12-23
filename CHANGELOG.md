@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- `ChatMessageAction.id`: menu entries get the key `chatx_menu_<id>`, so
+  tests find them in any language. The default entries have IDs such as
+  `reply`, `copy` and `delete`.
+- `ChatLocalizations.untranslatedFields()` lists the strings of a
+  translation that are still English.
+- README: a "Team chat" recipe (temporary IDs, server echoes, reactions,
+  out-of-order reports, typing timeout and retry), testing tips, and the
+  `chatx_reactions_<id>` and `chatx_menu_<id>` keys.
+
 ## 0.3.2 - 2026-12-05
 
 Documentation only. No API or behavior changes.
