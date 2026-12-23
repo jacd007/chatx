@@ -74,3 +74,58 @@ Uri? _inInlines(List<MdInline> inlines, ChatLinkPolicy policy) {
   }
   return null;
 }
+
+/// Every link of [text] allowed by [policy], outside code, with its visible
+/// label, in reading order. Repeated links are listed once.
+List<(String, Uri)> allowedLinks(String text, ChatLinkPolicy policy) {
+  if (text.isEmpty) return const [];
+  final found = <(String, Uri)>[];
+  final seen = <Uri>{};
+  void inlines(List<MdInline> children) {
+    for (final inline in children) {
+      switch (inline) {
+        case MdLink(:final target, :final children):
+          final uri = policy.resolve(target);
+          if (uri != null && seen.add(uri)) {
+            found.add((_plain(children), uri));
+          }
+        case MdStyled(:final children):
+          inlines(children);
+        case MdText():
+        case MdCode():
+          break;
+      }
+    }
+  }
+
+  void visit(MdBlock block) {
+    switch (block) {
+      case MdParagraph(:final children):
+      case MdHeading(:final children):
+        inlines(children);
+      case MdQuote(:final children):
+        children.forEach(visit);
+      case MdList(:final items):
+        items.forEach(inlines);
+      case MdTable(:final header, :final rows):
+        for (final cell in [...header, for (final row in rows) ...row]) {
+          inlines(cell);
+        }
+      case MdCodeBlock():
+        break;
+    }
+  }
+
+  MarkdownParser.parseCached(text).forEach(visit);
+  return found;
+}
+
+String _plain(List<MdInline> inlines) => [
+      for (final inline in inlines)
+        switch (inline) {
+          MdText(:final text) => text,
+          MdCode(:final code) => code,
+          MdStyled(:final children) => _plain(children),
+          MdLink(:final children) => _plain(children),
+        },
+    ].join();

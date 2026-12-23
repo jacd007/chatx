@@ -27,6 +27,7 @@ import '../models/message_status.dart';
 import '../models/voice_playback.dart';
 import '../theme/chat_bubble_border.dart';
 import '../theme/chat_theme.dart';
+import '../utils/chat_text_sanitizer.dart';
 import '../utils/display_name.dart';
 import '../utils/emoji.dart';
 import 'chat_avatar.dart';
@@ -1364,6 +1365,15 @@ class _ChatViewState extends State<ChatView> {
     }
   }
 
+  // The links a user can open from the menu, or `null` when there are none
+  // or nothing would open them.
+  List<(String, Uri)>? _linksOf(ChatMessage message) {
+    if (message is! TextMessage || widget.onLinkTap == null) return null;
+    final text = widget.textSanitizer?.call(message.text) ?? message.text;
+    final links = allowedLinks(text, widget.linkPolicy);
+    return links.isEmpty ? null : links;
+  }
+
   List<ChatMessageAction> _defaultActions(ChatMessage message) {
     final l10n = _l10n;
     final mine = _isOutgoing(message);
@@ -1406,6 +1416,17 @@ class _ChatViewState extends State<ChatView> {
           label: l10n.copy,
           icon: Icons.copy_rounded,
           onCopy: widget.onCopyText,
+        ),
+      if (_linksOf(message) case final links? when !streaming)
+        ChatMessageAction(
+          label: l10n.links,
+          icon: Icons.link_rounded,
+          onSelected: (_) => _showLinks(
+            context,
+            links,
+            l10n,
+            onLinkTap: widget.onLinkTap!,
+          ),
         ),
       if (message is TextMessage && !streaming && widget.ai.onTranslate != null)
         ChatMessageAction(
@@ -1535,6 +1556,33 @@ class _ChatViewState extends State<ChatView> {
       unawaited(_openMenu(message, anchor));
     } else {
       widget.onMessageTap?.call(message);
+    }
+  }
+
+  // Keyboard: Shift+F10 or the context menu key on a focused bubble do what
+  // a long press does, and open the menu when the menu opens on tap.
+  void _handleMenuKey(ChatMessage message, BuildContext anchor) {
+    if (widget.messageMenuTrigger == ChatMessageMenuTrigger.tap &&
+        !widget.controller.isSelecting) {
+      unawaited(_openMenu(message, anchor));
+    } else {
+      unawaited(_handleLongPress(message, anchor));
+    }
+  }
+
+  // Keyboard: Enter or Space on a focused bubble do what a tap does, or open
+  // the menu when a tap would do nothing.
+  void _handleActivateKey(ChatMessage message, BuildContext anchor) {
+    final tapDoesSomething = widget.controller.isSelecting ||
+        widget.messageMenuTrigger == ChatMessageMenuTrigger.tap ||
+        widget.onMessageTap != null ||
+        message is FileMessage && widget.media.onFileTap != null ||
+        message is LocationMessage &&
+            widget.contentCallbacks.onLocationTap != null;
+    if (tapDoesSomething) {
+      _handleTap(message, anchor);
+    } else {
+      _handleMenuKey(message, anchor);
     }
   }
 

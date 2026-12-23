@@ -208,7 +208,7 @@ class _ImageGridState extends State<_ImageGrid> {
                     child: Center(
                       child: _Pill(
                         icon: Icons.visibility_off_outlined,
-                        label: 'Spoiler',
+                        label: l10n.spoilerTag,
                       ),
                     ),
                   ),

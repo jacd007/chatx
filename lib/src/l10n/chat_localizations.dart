@@ -245,6 +245,7 @@ class ChatLocalizations {
     this.thoughtFor = _thoughtForEn,
     this.checklistProgress = _checklistProgressEn,
     this.unreadMentions = _unreadMentionsEn,
+    this.spoilerTag = 'Spoiler',
   });
 
   /// Placeholder of the message input.
@@ -812,6 +813,9 @@ class ChatLocalizations {
   /// Accessibility label of the button that jumps to unread mentions.
   final ChatCountLabel unreadMentions;
 
+  /// Tag shown over hidden spoiler media.
+  final String spoilerTag;
+
   /// English strings.
   static const ChatLocalizations en = ChatLocalizations();
 
@@ -1005,6 +1009,7 @@ class ChatLocalizations {
     thoughtFor: _thoughtForEs,
     checklistProgress: _checklistProgressEs,
     unreadMentions: _unreadMentionsEs,
+    spoilerTag: 'Spoiler',
   );
 
   /// Portuguese strings.
@@ -1197,6 +1202,7 @@ class ChatLocalizations {
     thoughtFor: _thoughtForPt,
     checklistProgress: _checklistProgressPt,
     unreadMentions: _unreadMentionsPt,
+    spoilerTag: 'Spoiler',
   );
 
   /// French strings.
@@ -1389,6 +1395,7 @@ class ChatLocalizations {
     thoughtFor: _thoughtForFr,
     checklistProgress: _checklistProgressFr,
     unreadMentions: _unreadMentionsFr,
+    spoilerTag: 'Spoiler',
   );
 
   /// German strings.
@@ -1581,6 +1588,7 @@ class ChatLocalizations {
     thoughtFor: _thoughtForDe,
     checklistProgress: _checklistProgressDe,
     unreadMentions: _unreadMentionsDe,
+    spoilerTag: 'Spoiler',
   );
 
   /// Built-in strings by language code.
@@ -2182,6 +2190,7 @@ class ChatLocalizations {
     ChatCountLabel? thoughtFor,
     ChatStepLabel? checklistProgress,
     ChatCountLabel? unreadMentions,
+    String? spoilerTag,
   }) {
     return ChatLocalizations(
       inputHint: inputHint ?? this.inputHint,
@@ -2372,6 +2381,7 @@ class ChatLocalizations {
       thoughtFor: thoughtFor ?? this.thoughtFor,
       checklistProgress: checklistProgress ?? this.checklistProgress,
       unreadMentions: unreadMentions ?? this.unreadMentions,
+      spoilerTag: spoilerTag ?? this.spoilerTag,
     );
   }
 }

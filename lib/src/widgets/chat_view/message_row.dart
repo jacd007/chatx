@@ -352,6 +352,16 @@ class _Bubble extends StatelessWidget {
 
   ChatView get view => state.widget;
 
+  static const _activateKeys = [
+    SingleActivator(LogicalKeyboardKey.enter),
+    SingleActivator(LogicalKeyboardKey.numpadEnter),
+    SingleActivator(LogicalKeyboardKey.space),
+  ];
+  static const _menuKeys = [
+    SingleActivator(LogicalKeyboardKey.f10, shift: true),
+    SingleActivator(LogicalKeyboardKey.contextMenu),
+  ];
+
   bool _isJumbo(ChatMessage message) =>
       message is StickerMessage && message.deletedAt == null ||
       view.enableJumboEmoji &&
@@ -1023,14 +1033,34 @@ class _Bubble extends StatelessWidget {
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: Builder(
           builder: (anchor) => surface(
-            InkWell(
-              customBorder: shape,
-              onTap: () => state._handleTap(message, anchor),
-              onLongPress: () => state._handleLongPress(message, anchor),
-              onSecondaryTap: () => state._handleLongPress(message, anchor),
-              child: Padding(
-                padding: padding,
-                child: DefaultTextStyle.merge(style: textStyle, child: body),
+            Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              // Only for the bubble itself, not for buttons inside it.
+              onKeyEvent: (node, event) {
+                if (FocusManager.instance.primaryFocus?.parent != node) {
+                  return KeyEventResult.ignored;
+                }
+                final keyboard = HardwareKeyboard.instance;
+                if (_activateKeys.any((k) => k.accepts(event, keyboard))) {
+                  state._handleActivateKey(message, anchor);
+                  return KeyEventResult.handled;
+                }
+                if (_menuKeys.any((k) => k.accepts(event, keyboard))) {
+                  state._handleMenuKey(message, anchor);
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: InkWell(
+                customBorder: shape,
+                onTap: () => state._handleTap(message, anchor),
+                onLongPress: () => state._handleLongPress(message, anchor),
+                onSecondaryTap: () => state._handleLongPress(message, anchor),
+                child: Padding(
+                  padding: padding,
+                  child: DefaultTextStyle.merge(style: textStyle, child: body),
+                ),
               ),
             ),
           ),
@@ -1488,12 +1518,14 @@ class _Footer extends StatelessWidget {
         children: [
           Icon(Icons.schedule_send_rounded, size: 13, color: color),
           const SizedBox(width: 4),
-          Text(
-            l10n.scheduledFor(
-              '${MaterialLocalizations.of(context).formatShortMonthDay(scheduledFor.toLocal())}'
-              ' ${_clock(context, scheduledFor)}',
+          Flexible(
+            child: Text(
+              l10n.scheduledFor(
+                '${MaterialLocalizations.of(context).formatShortMonthDay(scheduledFor.toLocal())}'
+                ' ${_clock(context, scheduledFor)}',
+              ),
+              style: textStyle,
             ),
-            style: textStyle,
           ),
         ],
       );
@@ -1516,8 +1548,11 @@ class _Footer extends StatelessWidget {
     }
 
     final saved = this.saved;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    // A Wrap, not a Row: with large text on a narrow screen the parts move
+    // to a new line instead of overflowing.
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.end,
       children: [
         if (saved != null)
           ValueListenableBuilder<Set<String>>(

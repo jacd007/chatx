@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- The message menu opens from the keyboard on a focused message: Shift+F10
+  and the context menu key always, Enter and Space when tapping the message
+  does nothing else. Buttons inside a message keep their own keys.
+- "Links" entry in the message menu, when `onLinkTap` is set and the message
+  has links. It lists each label with its real address
+  (`chatx_links_sheet`, `chatx_link_<index>`).
+- `ChatLocalizations.spoilerTag` for the tag over hidden spoiler media,
+  which was always "Spoiler".
+
+### Changed
+
+- Hover buttons (Reply, React, More) are 44×44 instead of 34×32.
+
+### Fixed
+
+- The time, status and "edited" or "scheduled" labels under a bubble wrap
+  instead of overflowing at large text sizes on narrow screens.
+
 ## 0.3.2 - 2026-12-05
 
 Documentation only. No API or behavior changes.
