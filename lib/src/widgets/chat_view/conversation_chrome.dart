@@ -245,7 +245,18 @@ class _SelectionBar extends StatelessWidget {
           label: l10n.delete,
           icon: Icons.delete_outline_rounded,
           isDestructive: true,
-          onSelected: (messages) => messages.forEach(view.onDeleteMessage!),
+          onSelected: (messages) async {
+            final confirm = view.confirmDelete;
+            // One question for the whole selection, about its first message.
+            if (confirm != null &&
+                (messages.isEmpty ||
+                    !await confirm(state.context, messages.first,
+                        forEveryone: false) ||
+                    !state.mounted)) {
+              return;
+            }
+            messages.forEach(view.onDeleteMessage!);
+          },
         ),
     ];
   }
@@ -364,7 +375,24 @@ extension _MentionLogic on _ChatViewState {
       selection: TextSelection.collapsed(offset: query.start + insert.length),
     );
     _mentionQuery.value = null;
+    if (!_pickedMentions.any((u) => u.id == user.id)) _pickedMentions.add(user);
     _focusNode.requestFocus();
+  }
+
+  // The picked users whose `@Name` is still in [text], in text order.
+  // Clears the picks for the next message.
+  List<ChatUser> _takeMentions(String text) {
+    final lower = text.toLowerCase();
+    final found = <(int, ChatUser)>[];
+    for (final user in _pickedMentions) {
+      final name = user.name;
+      if (name == null || name.isEmpty) continue;
+      final at = lower.indexOf('@${name.toLowerCase()}');
+      if (at != -1) found.add((at, user));
+    }
+    _pickedMentions.clear();
+    found.sort((a, b) => a.$1.compareTo(b.$1));
+    return List.unmodifiable(found.map((f) => f.$2));
   }
 }
 

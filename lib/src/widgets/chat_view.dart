@@ -94,6 +94,7 @@ class ChatView extends StatefulWidget {
     required this.onSend,
     this.sendFeatures = const {},
     this.onDeleteMessage,
+    this.confirmDelete,
     this.onReactionSelected,
     this.reactionEmojis = defaultReactionEmojis,
     this.onLoadMore,
@@ -185,6 +186,16 @@ class ChatView extends StatefulWidget {
   /// Called when the user chooses "Delete". When set, the menu offers it on
   /// the current user's messages.
   final ValueChanged<ChatMessage>? onDeleteMessage;
+
+  /// Asked before [onDeleteMessage] and
+  /// `ChatModerationOptions.onDeleteForEveryone` run, with `forEveryone`
+  /// telling which one. Return `true` to delete.
+  ///
+  /// chatx has no dialog of its own: show yours here. Deleting for
+  /// everyone cannot be undone, so confirming it is recommended. A
+  /// selection of messages is asked about once, with its first message.
+  /// When `null`, messages are deleted right away.
+  final ChatDeleteConfirmation? confirmDelete;
 
   /// Called when the user picks a reaction in the menu or taps a reaction
   /// chip. When set, the menu shows [reactionEmojis] and chips are tappable.
@@ -481,6 +492,8 @@ class _ChatViewState extends State<ChatView> {
   bool _userScrolling = false;
   final GlobalKey _listKey = GlobalKey();
   final ValueNotifier<_MentionQuery?> _mentionQuery = ValueNotifier(null);
+  // Users picked from the mention suggestions for the current draft.
+  final List<ChatUser> _pickedMentions = [];
   final ValueNotifier<Map<String, _Translation>> _translations =
       ValueNotifier(const {});
   Duration? _slowRemaining;
@@ -794,6 +807,13 @@ class _ChatViewState extends State<ChatView> {
     for (var i = messages.length - 1; i >= 0; i--) {
       final message = messages[i];
       if (message.id == _newestId || _knownIds.contains(message.id)) break;
+      // A message whose ID was replaced is not new.
+      final previous = widget.controller.previousIdOf(message.id);
+      if (previous != null &&
+          (previous == _newestId || _knownIds.contains(previous))) {
+        _knownIds.add(message.id);
+        break;
+      }
       arrived.add(message);
     }
 
@@ -1186,6 +1206,7 @@ class _ChatViewState extends State<ChatView> {
       replyTo: replyTo,
       linkPreview: _composerPreviewFor(text),
       linkPreviewDismissed: _composerLinkDismissedFor(text),
+      mentions: _takeMentions(text),
     ));
     _dismissedComposerLink = null;
     _composerLinkTimer?.cancel();
@@ -1375,6 +1396,7 @@ class _ChatViewState extends State<ChatView> {
       scheduledFor: at,
       linkPreview: _composerPreviewFor(text),
       linkPreviewDismissed: _composerLinkDismissedFor(text),
+      mentions: _takeMentions(text),
     ));
     widget.controller.composer.cancelReply();
     _textController.clear();
@@ -1420,7 +1442,7 @@ class _ChatViewState extends State<ChatView> {
             label: l10n.delete,
             icon: Icons.delete_outline_rounded,
             isDestructive: true,
-            onSelected: widget.onDeleteMessage!,
+            onSelected: _confirmed(widget.onDeleteMessage!, everyone: false),
           ),
       ];
     }
@@ -1513,16 +1535,32 @@ class _ChatViewState extends State<ChatView> {
           label: l10n.delete,
           icon: Icons.delete_outline_rounded,
           isDestructive: true,
-          onSelected: widget.onDeleteMessage!,
+          onSelected: _confirmed(widget.onDeleteMessage!, everyone: false),
         ),
       if (mine && widget.moderation.onDeleteForEveryone != null)
         ChatMessageAction(
           label: l10n.deleteForEveryone,
           icon: Icons.delete_forever_outlined,
           isDestructive: true,
-          onSelected: widget.moderation.onDeleteForEveryone!,
+          onSelected: _confirmed(
+            widget.moderation.onDeleteForEveryone!,
+            everyone: true,
+          ),
         ),
     ];
+  }
+
+  // Runs [delete] after ChatView.confirmDelete agrees, if it is set.
+  ValueChanged<ChatMessage> _confirmed(
+    ValueChanged<ChatMessage> delete, {
+    required bool everyone,
+  }) {
+    final confirm = widget.confirmDelete;
+    if (confirm == null) return delete;
+    return (message) async {
+      final ok = await confirm(context, message, forEveryone: everyone);
+      if (ok && mounted) delete(message);
+    };
   }
 
   Future<void> _handleLongPress(ChatMessage message, BuildContext anchor) {

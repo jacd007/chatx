@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'chat_message.dart';
+import 'chat_user.dart';
 
 /// Something the user asked to send from the input bar, passed to
 /// `ChatView.onSend`.
@@ -41,6 +42,7 @@ final class OutgoingText extends ChatOutgoing {
     this.scheduledFor,
     this.linkPreview,
     this.linkPreviewDismissed = false,
+    this.mentions = const [],
   });
 
   /// The text, with chatx's markdown subset.
@@ -60,6 +62,13 @@ final class OutgoingText extends ChatOutgoing {
   /// `TextMessage.hideLinkPreview` so the message shows no preview.
   final bool linkPreviewDismissed;
 
+  /// Users the sender picked from the mention suggestions and whose
+  /// `@Name` is still in [text], in the order they appear.
+  ///
+  /// Store their IDs in `TextMessage.mentionIds` and use them to notify
+  /// those users, instead of looking for names in the text.
+  final List<ChatUser> mentions;
+
   @override
   bool operator ==(Object other) =>
       other is OutgoingText &&
@@ -67,11 +76,12 @@ final class OutgoingText extends ChatOutgoing {
       other.replyTo == replyTo &&
       other.scheduledFor == scheduledFor &&
       other.linkPreview == linkPreview &&
-      other.linkPreviewDismissed == linkPreviewDismissed;
+      other.linkPreviewDismissed == linkPreviewDismissed &&
+      listEquals(other.mentions, mentions);
 
   @override
-  int get hashCode => Object.hash(
-      text, replyTo, scheduledFor, linkPreview, linkPreviewDismissed);
+  int get hashCode => Object.hash(text, replyTo, scheduledFor, linkPreview,
+      linkPreviewDismissed, Object.hashAll(mentions));
 
   @override
   String toString() => 'OutgoingText($text)';

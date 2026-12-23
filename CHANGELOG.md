@@ -18,6 +18,15 @@ All notable changes to this project are documented here. The format follows
 - `ChatTextSanitizer.strip` also removes U+2061 to U+2064, the soft hyphen,
   U+034F, U+180E and the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0,
   which make names look blank or identical.
+- `ChatController.updateStatus` only moves the status forward (queued or
+  sending, sent, delivered, read), so delivery reports that arrive out of
+  order no longer move a read message back to sent. `failed` is accepted
+  until the message is delivered, and a failed message can go back to
+  sending or queued to retry. Pass `force: true` for the previous behavior.
+- `ChatController.appendText` ignores messages that are not streaming, so
+  tokens that arrive after `completeStream` no longer change the answer.
+  Its new `version` argument also drops tokens of an earlier answer after
+  `startRegeneration`.
 
 ### Added
 
@@ -30,6 +39,24 @@ All notable changes to this project are documented here. The format follows
   arrived in real time while the page loaded; `insertAll` throws on it.
 - `ChatController.conversationRevision`, which changes with
   `setMessages(newConversation: true)`.
+- `ChatController.setReaction(id, emoji, userId, reacted:)` and
+  `setReactions(id, reactions)`: apply reaction state from your server
+  without undoing an optimistic toggle.
+- `ChatController.replaceId(oldId, newId)` gives a message the ID your
+  server assigned. `messageById`, `watch`, `remove`, replies, pins,
+  selection and saved messages keep working with the temporary ID.
+  `resolveId`, `previousIdOf` and `ChatMessage.withId` support it.
+- `ChatController(typingTimeout:)`: typing users disappear by themselves
+  when a "stopped typing" event is lost.
+- `OutgoingText.mentions` lists the users picked from the mention
+  suggestions. Store their IDs in the new `TextMessage.mentionIds` and only
+  those users are shown as mentioned, so a look-alike name cannot fake a
+  mention.
+- `ChatComposerController.restoreDraft(outgoing)` puts a text that failed
+  to send back in the input, with its reply.
+- `ChatView.confirmDelete` (`ChatDeleteConfirmation`): asked before
+  `onDeleteMessage` and `onDeleteForEveryone` run. chatx shows no dialog
+  of its own. The README shows a confirmation and an undo recipe.
 
 ### Fixed
 

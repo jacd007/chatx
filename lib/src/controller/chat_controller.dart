@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../markdown/markdown_parser.dart';
 import '../models/chat_message.dart';
+import '../models/chat_outgoing.dart';
 import '../models/chat_reaction.dart';
 import '../models/chat_user.dart';
 import '../models/message_status.dart';
@@ -41,6 +42,7 @@ class ChatController extends ChangeNotifier {
     Iterable<ChatMessage> messages = const [],
     String initialDraft = '',
     this.removeExpiredMessages = true,
+    this.typingTimeout,
   }) : composer = ChatComposerController(initialDraft: initialDraft) {
     _addAllSorted(messages);
     _messages.forEach(_scheduleExpiry);
@@ -49,6 +51,21 @@ class ChatController extends ChangeNotifier {
   /// Whether messages are removed automatically when their
   /// [ChatMessage.expiresAt] passes.
   final bool removeExpiredMessages;
+
+  /// How long a user stays in [typingUsers] after the last
+  /// `setTyping(user, isTyping: true)`.
+  ///
+  /// Set it so the indicator goes away by itself when a "stopped typing"
+  /// event is lost, for example `Duration(seconds: 10)`, and call
+  /// `setTyping` again while the user keeps typing. When `null`, the
+  /// default, the user stays until `setTyping(user, isTyping: false)`.
+  final Duration? typingTimeout;
+  final Map<String, Timer> _typingTimers = {};
+
+  // Temporary ID -> final ID, from [replaceId].
+  final Map<String, String> _aliases = {};
+  // Final ID -> temporary ID, from [replaceId].
+  final Map<String, String> _previousIds = {};
 
   /// The input bar state of this conversation: draft, reply, edit and
   /// attachments. Disposed with this controller.
@@ -136,10 +153,20 @@ class ChatController extends ChangeNotifier {
   Stream<ChatScrollRequest> get scrollRequests => _scrollRequests.stream;
 
   /// Returns the message with [id], or `null` if there is none.
-  ChatMessage? messageById(String id) => _byId[id];
+  ///
+  /// After [replaceId], the temporary ID finds the message too.
+  ChatMessage? messageById(String id) => _byId[id] ?? _byId[_aliases[id]];
 
   /// Whether a message with [id] exists.
-  bool contains(String id) => _byId.containsKey(id);
+  bool contains(String id) => messageById(id) != null;
+
+  /// The ID that [id] became through [replaceId], or [id] itself.
+  String resolveId(String id) =>
+      _byId.containsKey(id) ? id : _aliases[id] ?? id;
+
+  /// The temporary ID the message with [id] had before [replaceId], if
+  /// any. `ChatView` uses it to keep showing the message in place.
+  String? previousIdOf(String id) => _previousIds[id];
 
   /// Adds [message] at the position given by its [ChatMessage.createdAt].
   ///
@@ -287,20 +314,54 @@ class ChatController extends ChangeNotifier {
 
   /// Sets the [MessageStatus] of the message with [id].
   ///
-  /// Returns `false` if the message does not exist.
-  bool updateStatus(String id, MessageStatus? status) {
+  /// Delivery reports can arrive out of order, so the status only moves
+  /// forward: queued or sending, then sent, delivered and read. A late
+  /// report that would move it back, such as `sent` after `delivered`, is
+  /// ignored. `failed` is accepted until the message is delivered, and a
+  /// failed message can go back to queued or sending to retry. Pass
+  /// [force] to set any status.
+  ///
+  /// Returns `false` if the message does not exist or the change was
+  /// ignored.
+  bool updateStatus(String id, MessageStatus? status, {bool force = false}) {
     final message = messageById(id);
     if (message == null) return false;
+    if (!force && !_canMoveStatus(message.status, status)) return false;
     return update(message.withStatus(status));
   }
 
-  /// Appends [delta] to the text of the [TextMessage] with [id].
+  static int _statusRank(MessageStatus status) => switch (status) {
+        MessageStatus.queued || MessageStatus.sending => 0,
+        MessageStatus.sent => 1,
+        MessageStatus.delivered => 2,
+        MessageStatus.read => 3,
+        MessageStatus.failed => -1,
+      };
+
+  static bool _canMoveStatus(MessageStatus? from, MessageStatus? to) {
+    if (from == null || to == null || from == to) return true;
+    if (from == MessageStatus.failed) return true;
+    if (to == MessageStatus.failed) {
+      return _statusRank(from) < _statusRank(MessageStatus.delivered);
+    }
+    return _statusRank(to) >= _statusRank(from);
+  }
+
+  /// Appends [delta] to the text of the streaming [TextMessage] with [id].
   ///
-  /// Designed for streamed responses: only that bubble rebuilds. Returns
-  /// `false` if the message does not exist or is not a [TextMessage].
-  bool appendText(String id, String delta) {
+  /// Designed for streamed responses: only that bubble rebuilds.
+  ///
+  /// Tokens that arrive late are dropped: after [completeStream], and, when
+  /// you pass [version], after [startRegeneration] began another answer.
+  /// Read `message.versions.length` when a stream starts and pass it as
+  /// [version] for every token of that stream.
+  ///
+  /// Returns `false` if the message does not exist, is not a streaming
+  /// [TextMessage], or [version] belongs to an earlier answer.
+  bool appendText(String id, String delta, {int? version}) {
     final message = messageById(id);
-    if (message is! TextMessage) return false;
+    if (message is! TextMessage || !message.isStreaming) return false;
+    if (version != null && version != message.versions.length) return false;
     if (delta.isEmpty) return true;
     return update(message.copyWith(text: message.text + delta));
   }
@@ -339,6 +400,93 @@ class ChatController extends ChangeNotifier {
         editHistory: List.unmodifiable([...message.editHistory, previous]),
       ),
     );
+  }
+
+  /// Adds or removes the reaction [emoji] of [userId] on the message with
+  /// [id], whatever its current state.
+  ///
+  /// Unlike [toggleReaction], calling it twice with the same values changes
+  /// nothing, so a server event can confirm a reaction the user already
+  /// added. Returns `false` if the message does not exist.
+  bool setReaction(
+    String id,
+    String emoji,
+    String userId, {
+    required bool reacted,
+  }) {
+    final message = messageById(id);
+    if (message == null) return false;
+    final current = message.reactions
+        .where((r) => r.emoji == emoji)
+        .firstOrNull
+        ?.hasUser(userId);
+    if ((current ?? false) == reacted) return true;
+    return toggleReaction(id, emoji, userId);
+  }
+
+  /// Replaces every reaction of the message with [id], for example with
+  /// the state your server sends.
+  ///
+  /// Reactions without users are dropped. Returns `false` if the message
+  /// does not exist.
+  bool setReactions(String id, List<ChatReaction> reactions) {
+    final message = messageById(id);
+    if (message == null) return false;
+    return update(
+      message.withReactions(
+        List.unmodifiable(reactions.where((r) => r.userIds.isNotEmpty)),
+      ),
+    );
+  }
+
+  /// Gives the message with [oldId] the ID [newId], for example the final
+  /// ID your server assigned to a message sent with a temporary one.
+  ///
+  /// Afterwards [messageById], [watch] and replies whose `replyToId` is
+  /// [oldId] still find the message, including pages loaded later. Pins,
+  /// selection, saved messages and the reply in progress follow it.
+  ///
+  /// Returns `false` if no message has [oldId], or another message already
+  /// has [newId].
+  bool replaceId(String oldId, String newId) {
+    if (_disposed) return false;
+    if (oldId == newId) return _byId.containsKey(oldId);
+    final old = _byId[oldId];
+    if (old == null || _byId.containsKey(newId)) return false;
+    final index = _indexOf(oldId);
+    final message = old.withId(newId);
+    _messages[index] = message;
+    _byId
+      ..remove(oldId)
+      ..[newId] = message;
+    _aliases.updateAll((_, target) => target == oldId ? newId : target);
+    _aliases[oldId] = newId;
+    final first = _previousIds.remove(oldId) ?? oldId;
+    _previousIds[newId] = first;
+    _searchText.remove(oldId);
+    _expiryTimers.remove(oldId)?.cancel();
+    _scheduleExpiry(message);
+
+    List<String> renamed(Iterable<String> ids) =>
+        [for (final id in ids) id == oldId ? newId : id];
+    if (_pinnedIds.value.contains(oldId)) {
+      _pinnedIds.value = List.unmodifiable(renamed(_pinnedIds.value));
+    }
+    if (_selectedIds.value.contains(oldId)) {
+      _selectedIds.value = Set.unmodifiable(renamed(_selectedIds.value));
+    }
+    if (_savedIds.value.contains(oldId)) {
+      _savedIds.value = Set.unmodifiable(renamed(_savedIds.value));
+    }
+    final watcher = _watchers.remove(oldId);
+    if (watcher != null) {
+      _watchers[newId] = watcher;
+      watcher.value = message;
+    }
+    composer._sync(messageById);
+    _structureRevision++;
+    notifyListeners();
+    return true;
   }
 
   /// Adds the reaction [emoji] of [userId] to the message with [id], or
@@ -541,7 +689,7 @@ class ChatController extends ChangeNotifier {
   /// Does nothing after [dispose], so late backend callbacks are safe.
   void scrollToMessage(String id, {bool highlight = true}) {
     if (_scrollRequests.isClosed || !contains(id)) return;
-    _scrollRequests.add(ChatScrollRequest(id, highlight: highlight));
+    _scrollRequests.add(ChatScrollRequest(resolveId(id), highlight: highlight));
   }
 
   /// Scrolls to the first message sent on or after [date] (compared by
@@ -622,6 +770,7 @@ class ChatController extends ChangeNotifier {
   /// Removes the message with [id]. Returns `false` if it did not exist.
   bool remove(String id) {
     if (_disposed) return false;
+    id = resolveId(id);
     final index = _indexOf(id);
     if (index == -1) return false;
     _messages.removeAt(index);
@@ -690,6 +839,12 @@ class ChatController extends ChangeNotifier {
       _conversationRevision++;
       composer.reset();
       _typingUsers.value = const [];
+      for (final timer in _typingTimers.values) {
+        timer.cancel();
+      }
+      _typingTimers.clear();
+      _aliases.clear();
+      _previousIds.clear();
     } else {
       composer._sync(messageById);
     }
@@ -700,8 +855,19 @@ class ChatController extends ChangeNotifier {
   void clear() => setMessages(const []);
 
   /// Shows or hides the typing indicator for [user].
+  ///
+  /// With a [typingTimeout], the user is hidden again after it unless you
+  /// call this again with `isTyping: true`.
   void setTyping(ChatUser user, {required bool isTyping}) {
     if (_disposed) return;
+    _typingTimers.remove(user.id)?.cancel();
+    final timeout = typingTimeout;
+    if (isTyping && timeout != null) {
+      _typingTimers[user.id] = Timer(timeout, () {
+        _typingTimers.remove(user.id);
+        setTyping(user, isTyping: false);
+      });
+    }
     final current = _typingUsers.value;
     final index = current.indexWhere((u) => u.id == user.id);
     if (isTyping && index == -1) {
@@ -717,6 +883,7 @@ class ChatController extends ChangeNotifier {
   /// Use it to build widgets that react to content changes of one message.
   /// Throws an [ArgumentError] if the message does not exist.
   ValueListenable<ChatMessage> watch(String id) {
+    id = resolveId(id);
     final existing = _watchers[id];
     if (existing != null) return existing;
     final message = messageById(id);
@@ -744,6 +911,10 @@ class ChatController extends ChangeNotifier {
       timer.cancel();
     }
     _expiryTimers.clear();
+    for (final timer in _typingTimers.values) {
+      timer.cancel();
+    }
+    _typingTimers.clear();
     super.dispose();
   }
 
