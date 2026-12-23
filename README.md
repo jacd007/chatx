@@ -213,6 +213,7 @@ follows your app's theme.
   - [Supabase](#supabase)
   - [WebSocket](#websocket)
   - [LLM streaming (server-sent events)](#llm-streaming-server-sent-events)
+  - [Team chat](#team-chat)
 - [Testing your chat](#testing-your-chat)
 - [Performance](#performance)
 - [Markdown reference](#markdown-reference)
@@ -2554,7 +2555,14 @@ ChatView(
 
 Add a language by passing your strings to `ChatView.localizations`. Every
 string you leave out is English, so a chatx update that adds strings never
-breaks your translation:
+breaks your translation. `untranslatedFields()` lists the strings you have
+not translated yet, for example in a test:
+
+```dart
+test('Italian is complete', () {
+  expect(italian.untranslatedFields(), isEmpty);
+});
+```
 
 ```dart
 ChatView(
@@ -2772,6 +2780,122 @@ Future<void> ask(String prompt) async {
 Keep API keys on your server. Call your own endpoint from the app, never
 the LLM provider directly.
 
+### Team chat
+
+A group chat on your own server has to deal with events that arrive twice,
+late or never. This recipe keeps the controller in step with the server:
+
+- Messages are shown at once with a temporary ID, and get the server ID
+  when the server confirms them.
+- The echo of your own message does not show it twice.
+- Reactions apply the server state, so an echo cannot undo a tap.
+- Delivery reports that arrive out of order cannot move a status back.
+- A lost "stopped typing" event does not leave someone typing forever.
+- A failed message can be sent again, with its attachments.
+
+```dart
+final controller = ChatController(typingTimeout: const Duration(seconds: 10));
+// Temporary ID -> what was sent, to send it again on retry.
+final pending = <String, ChatOutgoing>{};
+
+void send(ChatOutgoing outgoing, String tempId) {
+  pending[tempId] = outgoing;
+  final payload = switch (outgoing) {
+    OutgoingText(:final text, :final replyTo, :final mentions) => {
+        'text': text,
+        'replyTo': replyTo?.id,
+        'mentions': [for (final user in mentions) user.id],
+      },
+    OutgoingAttachments(:final attachments, :final caption) => {
+        'caption': caption,
+        'files': uploadedUrls(attachments), // your upload
+      },
+    _ => null,
+  };
+  if (payload == null) return;
+  // clientId lets the server echo tell us which message it confirms.
+  socket.sink.add(jsonEncode({'type': 'send', 'clientId': tempId, ...payload}));
+}
+
+socket.stream.listen((raw) {
+  final event = jsonDecode(raw as String) as Map<String, dynamic>;
+  switch (event['type']) {
+    case 'message':
+      final clientId = event['clientId'] as String?;
+      if (clientId != null && controller.contains(clientId)) {
+        // Our own message: give it the server ID instead of adding it again.
+        controller
+          ..replaceId(clientId, event['id'] as String)
+          ..updateStatus(event['id'] as String, MessageStatus.sent);
+        pending.remove(clientId);
+      } else {
+        controller.upsert(messageFromJson(event)); // your mapping
+      }
+    case 'failed':
+      controller.updateStatus(event['clientId'] as String, MessageStatus.failed);
+    case 'delivered' || 'read':
+      controller.updateStatus(
+        event['id'] as String,
+        event['type'] == 'read' ? MessageStatus.read : MessageStatus.delivered,
+      );
+    case 'reaction':
+      controller.setReaction(
+        event['id'] as String,
+        event['emoji'] as String,
+        event['userId'] as String,
+        reacted: event['active'] as bool,
+      );
+    case 'typing':
+      controller.setTyping(
+        ChatUser(id: event['from'] as String, name: event['name'] as String?),
+        isTyping: event['active'] as bool,
+      );
+  }
+});
+
+ChatView(
+  controller: controller,
+  currentUser: me,
+  sendFeatures: const {ChatSendFeature.attachments},
+  onSend: (outgoing) {
+    final tempId = 'local-${DateTime.now().microsecondsSinceEpoch}';
+    if (outgoing is OutgoingText) {
+      controller.insert(TextMessage(
+        id: tempId,
+        author: me,
+        createdAt: DateTime.now(),
+        text: outgoing.text,
+        replyToId: outgoing.replyTo?.id,
+        mentionIds: [for (final user in outgoing.mentions) user.id],
+        status: MessageStatus.sending,
+      ));
+    }
+    // Insert attachments the same way, as image or file messages.
+    send(outgoing, tempId);
+  },
+  onRetry: (message) {
+    final outgoing = pending[message.id];
+    if (outgoing == null) return;
+    controller.updateStatus(message.id, MessageStatus.sending);
+    send(outgoing, message.id);
+  },
+  onReactionSelected: (message, emoji) {
+    // Optimistic: show it now. The server echo confirms it.
+    controller.toggleReaction(message.id, emoji, me.id);
+    socket.sink.add(jsonEncode(
+      {'type': 'react', 'id': message.id, 'emoji': emoji},
+    ));
+  },
+  onTypingChanged: (typing) => socket.sink.add(
+    jsonEncode({'type': 'typing', 'active': typing}),
+  ),
+)
+```
+
+When the user reacts, the reaction shows at once. The server then sends the
+same reaction back, and `setReaction` with `reacted: true` changes nothing,
+where `toggleReaction` would have removed it.
+
 ## Testing your chat
 
 Every interactive widget has a stable key (see
@@ -2816,6 +2940,27 @@ testWidgets('shows incoming messages', (tester) async {
 
 The same keys work in integration tests, Patrol and Appium (they become
 accessibility identifiers through `Semantics`).
+
+Entries of the message menu have keys too, so tests do not depend on the
+language: `chatx_menu_reply`, `chatx_menu_copy`, `chatx_menu_delete` and so
+on (see `ChatMessageAction.id`). Give your own entries an `id` to get the
+same:
+
+```dart
+await tester.longPress(find.byKey(const Key('chatx_bubble_m1')));
+await tester.pumpAndSettle();
+await tester.tap(find.byKey(const Key('chatx_menu_reply')));
+```
+
+Some tips:
+
+- Call `pumpAndSettle` after typing `@` before looking for mention
+  suggestions (`chatx_mention_<userId>`): they appear with an animation.
+- To fail a test on any layout overflow, for example at large text sizes,
+  collect errors with `FlutterError.onError` while pumping, or check
+  `tester.takeException()` afterwards.
+- The reactions under a message are `chatx_reactions_<id>`; tapping one
+  opens the list of who reacted (`chatx_reactions_sheet_<id>`).
 
 Test the `ChatController` without widgets: it is a plain `ChangeNotifier`.
 
@@ -2935,8 +3080,9 @@ Use `ChatText` to render the same markdown anywhere in your app.
   `chatx_call_back_<id>`, `chatx_role_<role>`, `chatx_attach_button`,
   `chatx_attachment_tray`, `chatx_remove_attachment_<id>`,
   `chatx_connection_banner`, `chatx_mentions_button`, `chatx_hover_<id>`,
-  `chatx_media_gallery`, `chatx_member_list`, `chatx_member_<id>` and
-  `chatx_user_profile`.
+  `chatx_media_gallery`, `chatx_member_list`, `chatx_member_<id>`,
+  `chatx_reactions_<id>`, `chatx_reactions_sheet_<id>`, `chatx_message_menu`,
+  `chatx_menu_<action id>` and `chatx_user_profile`.
 
 ## Security
 

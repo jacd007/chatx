@@ -49,9 +49,18 @@ class ChatMessageAction {
   const ChatMessageAction({
     required this.label,
     required this.onSelected,
+    this.id,
     this.icon,
     this.isDestructive = false,
   });
+
+  /// Stable name of the entry. The menu gives it the key
+  /// `chatx_menu_<id>`, so tests find it in any language.
+  ///
+  /// The default entries use `reply`, `copy`, `translate`, `edit`, `pin`,
+  /// `unpin`, `forward`, `info`, `save`, `unsave`, `select`, `report`,
+  /// `block`, `delete`, `delete_for_everyone` and `send_now`.
+  final String? id;
 
   /// Text of the menu entry.
   final String label;
@@ -75,10 +84,12 @@ class ChatMessageAction {
   /// default one.
   static ChatMessageAction copyText({
     required String label,
+    String? id = 'copy',
     IconData? icon,
     ValueChanged<String>? onCopy,
   }) {
     return ChatMessageAction(
+      id: id,
       label: label,
       icon: icon,
       onSelected: (message) {

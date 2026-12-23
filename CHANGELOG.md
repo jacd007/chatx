@@ -74,6 +74,14 @@ All notable changes to this project are documented here. The format follows
   (`chatx_links_sheet`, `chatx_link_<index>`).
 - `ChatLocalizations.spoilerTag` for the tag over hidden spoiler media,
   which was always "Spoiler".
+- `ChatMessageAction.id`: menu entries get the key `chatx_menu_<id>`, so
+  tests find them in any language. The default entries have IDs such as
+  `reply`, `copy` and `delete`.
+- `ChatLocalizations.untranslatedFields()` lists the strings of a
+  translation that are still English.
+- README: a "Team chat" recipe (temporary IDs, server echoes, reactions,
+  out-of-order reports, typing timeout and retry), testing tips, and the
+  `chatx_reactions_<id>` and `chatx_menu_<id>` keys.
 
 ### Fixed
 
