@@ -5,6 +5,9 @@
 CLAUDE.md
 .claude/
 
+# Local project notes: never published
+docs/
+
 # Repository tooling
 .github/
 .idea/
