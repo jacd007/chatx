@@ -385,12 +385,18 @@ abstract final class SyntaxHighlighter {
     return _aliases[lower] ?? lower;
   }
 
+  /// Number of [highlight] calls, so tests can check that unchanged code
+  /// blocks are not highlighted again.
+  @visibleForTesting
+  static int debugHighlightCount = 0;
+
   /// Returns colored spans for [code]. Plain parts inherit the text style.
   static List<TextSpan> highlight(
     String code, {
     required String? language,
     required SyntaxPalette palette,
   }) {
+    debugHighlightCount++;
     final lang = _normalize(language);
     final keywords = _keywords[lang] ?? const <String>{};
     final caseInsensitive = lang == 'sql';

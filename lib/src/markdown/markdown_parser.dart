@@ -213,8 +213,19 @@ final class MdTable extends MdBlock {
 /// The parser never throws and is safe on partial input, which matters for
 /// streamed messages (an unclosed code fence simply runs to the end).
 /// HTML is not interpreted: `<b>` stays literal text.
+///
+/// Its cost grows linearly with the length of the text, also for hostile
+/// input, and nesting is limited to [maxNesting] levels, so one message
+/// cannot freeze the UI or overflow the stack.
 abstract final class MarkdownParser {
-  static final RegExp _heading = RegExp(r'^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$');
+  /// Deepest nesting of quotes, and of styles and links inside a line.
+  /// Deeper markers are shown as literal text.
+  static const int maxNesting = 32;
+
+  /// Default for the `maxLength` of [parse]. Longer texts are shown as plain
+  /// text.
+  static const int defaultMaxLength = 100000;
+
   static final RegExp _listItem =
       RegExp(r'^ {0,3}([-*+]|(\d{1,9})[.)])[ \t]+(.*)$');
   static final RegExp _quote = RegExp(r'^ {0,3}> ?(.*)$');
@@ -250,25 +261,50 @@ abstract final class MarkdownParser {
 
   /// Like [parse], but reuses the result for recently parsed texts. Message
   /// rows are rebuilt often while scrolling; their text rarely changes.
-  static List<MdBlock> parseCached(String source) {
+  ///
+  /// When [store] is `false` the result is read from the cache but never
+  /// added to it. Use it for text that is still streaming: each partial text
+  /// is shown once, and caching it would push real messages out.
+  static List<MdBlock> parseCached(
+    String source, {
+    int maxLength = defaultMaxLength,
+    bool store = true,
+  }) {
     final cached = _cache.remove(source);
     if (cached != null) {
       _cache[source] = cached; // Most recently used goes last.
       return cached;
     }
-    final blocks = List<MdBlock>.unmodifiable(parse(source));
+    final blocks =
+        List<MdBlock>.unmodifiable(parse(source, maxLength: maxLength));
+    if (!store) return blocks;
     _cache[source] = blocks;
     if (_cache.length > _cacheSize) _cache.remove(_cache.keys.first);
     return blocks;
   }
 
+  /// Number of texts in the [parseCached] cache.
+  @visibleForTesting
+  static int get cacheLength => _cache.length;
+
   /// Empties the [parseCached] cache, releasing the texts it holds.
   static void clearCache() => _cache.clear();
 
   /// Parses [source] into blocks.
-  static List<MdBlock> parse(String source) {
+  ///
+  /// A [source] longer than [maxLength] code units is not parsed: it comes
+  /// back as one paragraph of plain text.
+  static List<MdBlock> parse(
+    String source, {
+    int maxLength = defaultMaxLength,
+  }) {
+    if (source.length > maxLength) {
+      return [
+        MdParagraph([MdText(source)]),
+      ];
+    }
     final lines = source.replaceAll('\r\n', '\n').split('\n');
-    return _parseBlocks(lines);
+    return _parseBlocks(lines, 0);
   }
 
   /// Parses a single line (or paragraph) of inline markdown.
@@ -330,7 +366,41 @@ abstract final class MarkdownParser {
     return parts.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
-  static List<MdBlock> _parseBlocks(List<String> lines) {
+  // Matches `^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$` without the regular
+  // expression, which backtracks quadratically on long runs of `#` and
+  // spaces. Returns the level and the text, or `null`.
+  static (int, String)? _matchHeading(String line) {
+    var i = 0;
+    while (i < 3 && i < line.length && line.codeUnitAt(i) == 0x20) {
+      i++;
+    }
+    final hashes = i;
+    while (i < line.length && line.codeUnitAt(i) == 0x23) {
+      i++;
+    }
+    final level = i - hashes;
+    if (level < 1 || level > 6 || i >= line.length) return null;
+    final afterHashes = i;
+    while (i < line.length &&
+        (line.codeUnitAt(i) == 0x20 || line.codeUnitAt(i) == 0x09)) {
+      i++;
+    }
+    if (i == afterHashes) return null;
+    // `.` stops at line terminators, so the pattern fails on them.
+    for (var k = i; k < line.length; k++) {
+      final c = line.codeUnitAt(k);
+      if (c == 0x0D || c == 0x0A || c == 0x2028 || c == 0x2029) return null;
+    }
+    var end = line.length;
+    while (end > i) {
+      final c = line.codeUnitAt(end - 1);
+      if (c != 0x20 && c != 0x09 && c != 0x23) break;
+      end--;
+    }
+    return (level, line.substring(i, end));
+  }
+
+  static List<MdBlock> _parseBlocks(List<String> lines, int depth) {
     final blocks = <MdBlock>[];
     final paragraph = <String>[];
 
@@ -409,17 +479,16 @@ abstract final class MarkdownParser {
         continue;
       }
 
-      final heading = _heading.firstMatch(line);
+      final heading = _matchHeading(line);
       if (heading != null) {
         flushParagraph();
-        blocks.add(
-          MdHeading(heading.group(1)!.length, parseInline(heading.group(2)!)),
-        );
+        blocks.add(MdHeading(heading.$1, parseInline(heading.$2)));
         i++;
         continue;
       }
 
-      if (_quote.hasMatch(line)) {
+      // Past the nesting limit, `>` is shown as text.
+      if (depth < maxNesting && _quote.hasMatch(line)) {
         flushParagraph();
         final inner = <String>[];
         while (i < lines.length) {
@@ -428,7 +497,7 @@ abstract final class MarkdownParser {
           inner.add(match.group(1)!);
           i++;
         }
-        blocks.add(MdQuote(_parseBlocks(inner)));
+        blocks.add(MdQuote(_parseBlocks(inner, depth + 1)));
         continue;
       }
 
@@ -488,12 +557,94 @@ bool _isAsciiPunctuation(int c) =>
     (c >= 0x5B && c <= 0x60) ||
     (c >= 0x7B && c <= 0x7E);
 
+// Every lookahead of the inline parser is linear in the length of the line
+// at most once, so the whole parse is linear:
+//
+// * A search for a closing delimiter that fails is remembered. A later
+//   search for the same delimiter, up to the same end, fails too when no
+//   backtick or backslash lies between the two starts, because it visits the
+//   same positions.
+// * Link destinations use parentheses matched once, up front.
+// * `_budget` caps the steps of delimiter searches, should a crafted line
+//   defeat the memory above. Past it, delimiters are shown as text.
 class _InlineParser {
-  _InlineParser(this.source);
+  _InlineParser(this.source) : _budget = source.length * 64 + 65536;
 
   final String source;
 
+  int _budget;
+  int _depth = 0;
+
+  // (char, delimiter length, end) -> start of a search that found no closer.
+  final Map<(int, int, int), int> _failedCloser = {};
+
+  // Number of backticks and backslashes before each index.
+  Int32List? _breaks;
+
+  // Matching `)` of each `(`, or -1.
+  Int32List? _parenMatches;
+
+  // Number of line breaks and tabs before each index.
+  Int32List? _hardSpaces;
+
+  // Last `]` lookup: a query from any index in [_bracketFrom, _bracketAt]
+  // returns _bracketAt (-1: none until the end).
+  int _bracketFrom = -1;
+  int _bracketAt = -1;
+
   List<MdInline> parse() => _parse(0, source.length);
+
+  List<MdInline> _nested(int start, int end) {
+    _depth++;
+    try {
+      return _parse(start, end);
+    } finally {
+      _depth--;
+    }
+  }
+
+  bool _noBreaksBetween(int from, int to) {
+    final breaks = _breaks ??= _prefixCount(
+      (c) => c == _backtick || c == _backslash,
+    );
+    return breaks[to] == breaks[from];
+  }
+
+  Int32List _prefixCount(bool Function(int) test) {
+    final counts = Int32List(source.length + 1);
+    for (var k = 0; k < source.length; k++) {
+      counts[k + 1] = counts[k] + (test(source.codeUnitAt(k)) ? 1 : 0);
+    }
+    return counts;
+  }
+
+  int _nextCloseBracket(int from) {
+    if (_bracketFrom != -1 &&
+        from >= _bracketFrom &&
+        (_bracketAt == -1 || from <= _bracketAt)) {
+      return _bracketAt;
+    }
+    _bracketFrom = from;
+    _bracketAt = source.indexOf(']', from);
+    return _bracketAt;
+  }
+
+  int _matchingParen(int open) {
+    final matches = _parenMatches ??= () {
+      final result = Int32List(source.length)..fillRange(0, source.length, -1);
+      final stack = <int>[];
+      for (var k = 0; k < source.length; k++) {
+        final c = source.codeUnitAt(k);
+        if (c == _openParen) {
+          stack.add(k);
+        } else if (c == _closeParen && stack.isNotEmpty) {
+          result[stack.removeLast()] = k;
+        }
+      }
+      return result;
+    }();
+    return matches[open];
+  }
 
   List<MdInline> _parse(int start, int end) {
     final nodes = <MdInline>[];
@@ -584,6 +735,8 @@ class _InlineParser {
       return null;
     }
 
+    if (_depth >= MarkdownParser.maxNesting || _budget <= 0) return null;
+
     if (isDouble) {
       final result = _tryDelimited(i, end, 2, c);
       if (result != null) return result;
@@ -605,12 +758,18 @@ class _InlineParser {
       (_, 2) => MdStyle.bold,
       _ => MdStyle.italic,
     };
-    return (MdStyled(style, _parse(contentStart, close)), close + length);
+    return (MdStyled(style, _nested(contentStart, close)), close + length);
   }
 
   int _findCloser(int from, int end, int length, int char) {
+    final key = (char, length, end);
+    final failed = _failedCloser[key];
+    if (failed != null && from >= failed && _noBreaksBetween(failed, from)) {
+      return -1;
+    }
     var j = from;
     while (j < end) {
+      if (--_budget <= 0) return -1;
       final c = source.codeUnitAt(j);
       if (c == _backslash) {
         j += 2;
@@ -643,31 +802,28 @@ class _InlineParser {
       }
       j++;
     }
+    _failedCloser[key] = from;
     return -1;
   }
 
   (MdInline, int)? _tryLink(int i, int end) {
-    final closeText = source.indexOf(']', i + 1);
+    if (_depth >= MarkdownParser.maxNesting) return null;
+    final closeText = _nextCloseBracket(i + 1);
     if (closeText == -1 || closeText + 1 >= end) return null;
     if (source.codeUnitAt(closeText + 1) != _openParen) return null;
     if (closeText == i + 1) return null;
 
-    var depth = 1;
-    var j = closeText + 2;
-    while (j < end) {
-      final c = source.codeUnitAt(j);
-      if (_isWhitespace(c) && c != 0x20) return null;
-      if (c == _openParen) depth++;
-      if (c == _closeParen) {
-        depth--;
-        if (depth == 0) break;
-      }
-      j++;
-    }
-    if (j >= end) return null;
+    // The destination runs to the `)` that balances the `(`.
+    final j = _matchingParen(closeText + 1);
+    if (j == -1 || j >= end) return null;
+    // Line breaks and tabs are not allowed in the destination.
+    final hardSpaces = _hardSpaces ??= _prefixCount(
+      (c) => _isWhitespace(c) && c != 0x20,
+    );
+    if (hardSpaces[j] != hardSpaces[closeText + 2]) return null;
     final target = source.substring(closeText + 2, j).trim();
     if (target.isEmpty || target.contains(' ')) return null;
-    final label = _parse(i + 1, closeText);
+    final label = _nested(i + 1, closeText);
     return (MdLink(target, label), j + 1);
   }
 

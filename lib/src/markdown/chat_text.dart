@@ -48,6 +48,8 @@ class ChatText extends StatefulWidget {
     this.linkPolicy = const ChatLinkPolicy(),
     this.trailing,
     this.enableMarkdown = true,
+    this.maxMarkdownLength = MarkdownParser.defaultMaxLength,
+    this.isStreaming = false,
     this.mentionableUsers = const [],
     this.onMentionTap,
     this.mentionStyle,
@@ -87,6 +89,16 @@ class ChatText extends StatefulWidget {
 
   /// When `false`, [text] is shown verbatim (links are still detected).
   final bool enableMarkdown;
+
+  /// Longest [text], in UTF-16 code units, whose markdown is rendered.
+  /// Longer texts are shown as plain text. Defaults to 100000.
+  final int maxMarkdownLength;
+
+  /// Whether [text] is still growing, as in a streamed answer.
+  ///
+  /// Each partial text is shown only once, so it is not kept in the cache of
+  /// parsed texts (see [clearCache]), where it would push out real messages.
+  final bool isStreaming;
 
   /// Users that can be mentioned. `@Name` (case-insensitive) is styled as a
   /// mention when it matches one of their names.
@@ -133,7 +145,10 @@ class _ChatTextState extends State<ChatText> {
   void didUpdateWidget(ChatText oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.text != widget.text ||
-        oldWidget.enableMarkdown != widget.enableMarkdown) {
+        oldWidget.enableMarkdown != widget.enableMarkdown ||
+        oldWidget.maxMarkdownLength != widget.maxMarkdownLength ||
+        // The finished text goes into the cache.
+        oldWidget.isStreaming != widget.isStreaming) {
       _blocks = null;
       if (oldWidget.text != widget.text) _spoilersRevealed = false;
     }
@@ -153,7 +168,13 @@ class _ChatTextState extends State<ChatText> {
   }
 
   List<MdBlock> _parse() {
-    if (widget.enableMarkdown) return MarkdownParser.parseCached(widget.text);
+    if (widget.enableMarkdown) {
+      return MarkdownParser.parseCached(
+        widget.text,
+        maxLength: widget.maxMarkdownLength,
+        store: !widget.isStreaming,
+      );
+    }
     return [MdParagraph(_linksOnly(widget.text))];
   }
 
@@ -741,6 +762,30 @@ class _CodeBlockState extends State<_CodeBlock> {
   bool _copied = false;
   Timer? _reset;
 
+  // Highlighted spans of the last build. While an answer streams, every
+  // token rebuilds the message, but finished code blocks keep their code.
+  List<TextSpan>? _spans;
+  String? _spansCode;
+  String? _spansLanguage;
+  SyntaxPalette? _spansPalette;
+
+  List<TextSpan> _highlighted(String? language, SyntaxPalette palette) {
+    if (_spans == null ||
+        _spansCode != widget.code ||
+        _spansLanguage != language ||
+        _spansPalette != palette) {
+      _spans = SyntaxHighlighter.highlight(
+        widget.code,
+        language: language,
+        palette: palette,
+      );
+      _spansCode = widget.code;
+      _spansLanguage = language;
+      _spansPalette = palette;
+    }
+    return _spans!;
+  }
+
   @override
   void dispose() {
     _reset?.cancel();
@@ -832,11 +877,7 @@ class _CodeBlockState extends State<_CodeBlock> {
               TextSpan(
                 style: widget.style,
                 children: [
-                  ...SyntaxHighlighter.highlight(
-                    widget.code,
-                    language: label,
-                    palette: palette,
-                  ),
+                  ..._highlighted(label, palette),
                   if (widget.trailing != null) widget.trailing!,
                 ],
               ),
