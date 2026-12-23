@@ -29,6 +29,7 @@ All notable changes to this project are documented here. The format follows
   `startRegeneration`.
 - `ChatController.search`, and so `ChatSearchController`, skips messages
   that are still streaming. They are found once `completeStream` ends them.
+- Hover buttons (Reply, React, More) are 44×44 instead of 34×32.
 
 ### Added
 
@@ -65,6 +66,14 @@ All notable changes to this project are documented here. The format follows
 - `ChatController.lastContentChangeId`: the message behind the latest
   `contentChanges` notification.
 - Key `chatx_streaming_caret` on the caret of a streaming answer.
+- The message menu opens from the keyboard on a focused message: Shift+F10
+  and the context menu key always, Enter and Space when tapping the message
+  does nothing else. Buttons inside a message keep their own keys.
+- "Links" entry in the message menu, when `onLinkTap` is set and the message
+  has links. It lists each label with its real address
+  (`chatx_links_sheet`, `chatx_link_<index>`).
+- `ChatLocalizations.spoilerTag` for the tag over hidden spoiler media,
+  which was always "Spoiler".
 
 ### Fixed
 
@@ -103,6 +112,8 @@ All notable changes to this project are documented here. The format follows
 - An open search no longer searches the whole conversation for every
   streamed token.
 - The streaming caret is shown when `ChatAiOptions.onTranslate` is set.
+- The time, status and "edited" or "scheduled" labels under a bubble wrap
+  instead of overflowing at large text sizes on narrow screens.
 
 ## 0.3.2 - 2026-12-05
 

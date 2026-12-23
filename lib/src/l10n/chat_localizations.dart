@@ -246,6 +246,7 @@ class ChatLocalizations {
     this.checklistProgress = _checklistProgressEn,
     this.unreadMentions = _unreadMentionsEn,
     this.answerComplete = _answerCompleteEn,
+    this.spoilerTag = 'Spoiler',
   });
 
   /// Placeholder of the message input.
@@ -817,6 +818,9 @@ class ChatLocalizations {
   /// Receives the author's name.
   final ChatNameLabel answerComplete;
 
+  /// Tag shown over hidden spoiler media.
+  final String spoilerTag;
+
   /// English strings.
   static const ChatLocalizations en = ChatLocalizations();
 
@@ -1011,6 +1015,7 @@ class ChatLocalizations {
     checklistProgress: _checklistProgressEs,
     unreadMentions: _unreadMentionsEs,
     answerComplete: _answerCompleteEs,
+    spoilerTag: 'Spoiler',
   );
 
   /// Portuguese strings.
@@ -1204,6 +1209,7 @@ class ChatLocalizations {
     checklistProgress: _checklistProgressPt,
     unreadMentions: _unreadMentionsPt,
     answerComplete: _answerCompletePt,
+    spoilerTag: 'Spoiler',
   );
 
   /// French strings.
@@ -1397,6 +1403,7 @@ class ChatLocalizations {
     checklistProgress: _checklistProgressFr,
     unreadMentions: _unreadMentionsFr,
     answerComplete: _answerCompleteFr,
+    spoilerTag: 'Spoiler',
   );
 
   /// German strings.
@@ -1590,6 +1597,7 @@ class ChatLocalizations {
     checklistProgress: _checklistProgressDe,
     unreadMentions: _unreadMentionsDe,
     answerComplete: _answerCompleteDe,
+    spoilerTag: 'Spoiler',
   );
 
   /// Built-in strings by language code.
@@ -2199,6 +2207,7 @@ class ChatLocalizations {
     ChatStepLabel? checklistProgress,
     ChatCountLabel? unreadMentions,
     ChatNameLabel? answerComplete,
+    String? spoilerTag,
   }) {
     return ChatLocalizations(
       inputHint: inputHint ?? this.inputHint,
@@ -2390,6 +2399,7 @@ class ChatLocalizations {
       checklistProgress: checklistProgress ?? this.checklistProgress,
       unreadMentions: unreadMentions ?? this.unreadMentions,
       answerComplete: answerComplete ?? this.answerComplete,
+      spoilerTag: spoilerTag ?? this.spoilerTag,
     );
   }
 }

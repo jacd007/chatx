@@ -1933,9 +1933,14 @@ in the selection menu. On keyboards:
 | ↑ in an empty field | Edit your last message |
 | Esc | Cancel the edit, the reply or the attachments |
 
+With a keyboard, Tab moves to a message. Shift+F10 or the context menu key
+open its menu, and Enter or Space open it too when tapping the message does
+nothing else. From the menu, "Links" lists the links of the message so they
+can be opened without a mouse; it appears when `onLinkTap` is set.
+
 With a mouse, right-click opens the message menu and hovering a message
-shows Reply, React and More. The hover buttons are on by default; turn them
-off with:
+shows Reply, React and More, as 44×44 buttons. The hover buttons are on by
+default; turn them off with:
 
 ```dart
 ChatView(
@@ -2886,6 +2891,11 @@ Use `ChatText` to render the same markdown anywhere in your app.
   normal and 200% text size.
 - Swipe actions are also available as screen reader custom actions.
 - Spoiler text is announced as a spoiler, never read aloud until revealed.
+- The message menu opens from the keyboard (Shift+F10, the context menu key,
+  Enter or Space), and its "Links" entry reaches every link of a message.
+- Hover buttons are 44×44.
+- The time, status and "edited" or "scheduled" labels under a bubble wrap to a
+  new line at large text sizes instead of overflowing.
 - Voice recording works with a screen reader: tap to start, tap to send.
 - Layouts adapt to large text sizes.
 - Animations stop when the system asks to reduce motion.
@@ -2899,6 +2909,7 @@ Use `ChatText` to render the same markdown anywhere in your app.
   `chatx_voice_play_<id>`, `chatx_record_button`, `chatx_poll_<id>_<option>`,
   `chatx_link_preview`, `chatx_spoiler_<id>`, `chatx_mention_<userId>`,
   `chatx_streaming_caret`,
+  `chatx_links_sheet`, `chatx_link_<index>`,
   `chatx_pinned_banner`, `chatx_selection_bar`, `chatx_selection_close`,
   `chatx_selection_action_<index>`, `chatx_search_field`,
   `chatx_search_older`, `chatx_search_newer`, `chatx_floating_date`,

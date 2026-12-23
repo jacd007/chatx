@@ -1467,7 +1467,9 @@ class _HoverActions extends StatelessWidget {
         key: key,
         tooltip: tooltip,
         iconSize: 18,
-        visualDensity: VisualDensity.compact,
+        // 44 x 44, the smallest comfortable pointer target (WCAG 2.5.5).
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 44, height: 44),
         color: scheme.onSurfaceVariant,
         icon: Icon(icon),
         onPressed: onTap,
